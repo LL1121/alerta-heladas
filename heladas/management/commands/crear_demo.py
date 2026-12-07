@@ -58,13 +58,27 @@ class Command(BaseCommand):
         for nombre, departamento, latitud, longitud, usuario_estacion in FINCAS:
             finca, _ = Finca.objects.get_or_create(
                 nombre=nombre,
-                defaults={'productor': productor, 'departamento': departamento, 'latitud': latitud, 'longitud': longitud})
+                defaults={
+                    'productor': productor,
+                    'departamento': departamento,
+                    'latitud': latitud,
+                    'longitud': longitud,
+                },
+            )
             cuenta, _ = User.objects.get_or_create(username=usuario_estacion)
             cuenta.set_unusable_password()  # la estación entra solo con token
             cuenta.save()
-            Estacion.objects.get_or_create(usuario=cuenta, defaults={'finca': finca, 'nombre': f'Estación {departamento}'})
+            Estacion.objects.get_or_create(
+                usuario=cuenta,
+                defaults={
+                    'finca': finca,
+                    'nombre': f'Estación {departamento}',
+                },
+            )
             token, _ = Token.objects.get_or_create(user=cuenta)
             tokens[usuario_estacion] = token.key
 
         ARCHIVO_TOKENS.write_text(json.dumps(tokens, indent=2))
-        self.stdout.write(self.style.SUCCESS(f'Listo: {len(tokens)} estaciones. Tokens en {ARCHIVO_TOKENS.name}'))
+        self.stdout.write(self.style.SUCCESS(
+            f'Listo: {len(tokens)} estaciones. Tokens en {ARCHIVO_TOKENS.name}'
+        ))

@@ -135,9 +135,12 @@ LOGOUT_REDIRECT_URL = '/login/'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',   # estaciones y clientes de consola
-        'rest_framework.authentication.SessionAuthentication', # panel web (usuario logueado)
-        'rest_framework.authentication.BasicAuthentication',   # como en el TP8
+        # estaciones y clientes de consola
+        'rest_framework.authentication.TokenAuthentication',
+        # panel web (usuario logueado)
+        'rest_framework.authentication.SessionAuthentication',
+        # como en el TP8
+        'rest_framework.authentication.BasicAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
 }

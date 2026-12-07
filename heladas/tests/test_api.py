@@ -197,6 +197,49 @@ class ApiTests(APITestCase):
         self.assertIn('ALTO', niveles)
         self.assertEqual(niveles[-1], 'ALTO')
 
+    def test_lista_alertas_desde_id(self):
+        """El cliente de consola usa desde_id para polling incremental."""
+        self.como(self.token_estacion)
+        inicio = datetime(2026, 7, 1, 23, 0, tzinfo=MENDOZA)
+        for paso in range(20):
+            self.mandar(
+                round(7.5 - 0.38 * paso, 1),
+                62 + paso * 0.6,
+                inicio + timedelta(minutes=10 * paso),
+            )
+        alertas = list(Alerta.objects.order_by('id'))
+        self.assertGreaterEqual(len(alertas), 2)
+
+        self.como(self.token_productor)
+        primeras = self.client.get('/api/alertas/').json()
+        self.assertEqual(len(primeras), len(alertas))
+
+        solo_nuevas = self.client.get(
+            '/api/alertas/',
+            {'desde_id': alertas[0].id},
+        ).json()
+        ids = [alerta['id'] for alerta in solo_nuevas]
+        self.assertNotIn(alertas[0].id, ids)
+        self.assertIn(alertas[-1].id, ids)
+
+    def test_productor_ajeno_no_puede_atender_alerta(self):
+        self.como(self.token_estacion)
+        self.mandar(1.5, 70, datetime(2026, 7, 1, 23, 0, tzinfo=MENDOZA))
+        alerta = Alerta.objects.get()
+
+        otro = User.objects.get(username='otro')
+        token_otro = Token.objects.create(user=otro).key
+        self.como(token_otro)
+        respuesta = self.client.patch(
+            f'/api/alertas/{alerta.id}/',
+            {'atendida': True},
+            format='json',
+        )
+        # 404: la alerta no es visible para el productor ajeno
+        self.assertEqual(respuesta.status_code, 404)
+        alerta.refresh_from_db()
+        self.assertFalse(alerta.atendida)
+
 
 @override_settings(PRONOSTICO_MODO='offline')
 class GatewayTests(APITestCase):
