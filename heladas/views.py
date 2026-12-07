@@ -1,0 +1,121 @@
+from django.contrib.auth.decorators import login_required
+from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from .models import Alerta, Lectura
+from .permisos import EsEstacion, EsProductorOAdmin, fincas_visibles
+from .pronostico import obtener_minima
+from .riesgo import punto_de_rocio
+from .serializers import AlertaSerializer, FincaSerializer, LecturaSerializer
+from .servicios import evaluar_lectura, riesgo_de_estacion
+
+
+# ---------------- Estaciones: envío de lecturas ----------------
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, EsEstacion])
+def recibir_lectura(request):
+    serializer = LecturaSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    datos = serializer.validated_data
+    lectura = serializer.save(
+        estacion=request.user.estacion,  # la estación sale del token, no del JSON
+        punto_rocio=punto_de_rocio(datos['temperatura'], datos['humedad']),
+        fecha=datos.get('fecha') or timezone.now(),
+    )
+    riesgo, alerta = evaluar_lectura(lectura)
+    return Response({
+        'lectura': LecturaSerializer(lectura).data,
+        'riesgo': riesgo['nivel'],
+        'alerta': alerta.id if alerta else None,
+    }, status=status.HTTP_201_CREATED)
+
+
+# ---------------- Productores: consultas ----------------
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, EsProductorOAdmin])
+def lista_fincas(request):
+    return Response(FincaSerializer(fincas_visibles(request.user), many=True).data)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, EsProductorOAdmin])
+def riesgo_finca(request, id):
+    finca = get_object_or_404(fincas_visibles(request.user), id=id)
+    estaciones = []
+    for estacion in finca.estaciones.all():
+        estaciones.append({'estacion': estacion.nombre, 'riesgo': riesgo_de_estacion(estacion)})
+    return Response({'finca': finca.nombre, 'estaciones': estaciones})
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, EsProductorOAdmin])
+def pronostico_finca(request, id):
+    finca = get_object_or_404(fincas_visibles(request.user), id=id)
+    return Response({'finca': finca.nombre, **obtener_minima(finca)})
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, EsProductorOAdmin])
+def lista_lecturas(request):
+    lecturas = Lectura.objects.filter(estacion__finca__in=fincas_visibles(request.user))
+    finca = request.query_params.get('finca')
+    if finca:
+        lecturas = lecturas.filter(estacion__finca_id=finca)
+    limite = int(request.query_params.get('limite', 50))
+    ultimas = lecturas.order_by('-fecha')[:limite]
+    return Response(LecturaSerializer(reversed(ultimas), many=True).data)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, EsProductorOAdmin])
+def lista_alertas(request):
+    alertas = Alerta.objects.filter(finca__in=fincas_visibles(request.user))
+    if request.query_params.get('pendientes') == '1':
+        alertas = alertas.filter(atendida=False)
+    desde_id = request.query_params.get('desde_id')
+    if desde_id:
+        alertas = alertas.filter(id__gt=desde_id)
+    return Response(AlertaSerializer(alertas[:50], many=True).data)
+
+
+@api_view(['PATCH'])
+@permission_classes([IsAuthenticated, EsProductorOAdmin])
+def atender_alerta(request, id):
+    alerta = get_object_or_404(Alerta, id=id, finca__in=fincas_visibles(request.user))
+    serializer = AlertaSerializer(alerta, data=request.data, partial=True)
+    if serializer.is_valid():
+        serializer.save()
+        return Response(serializer.data)
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, EsProductorOAdmin])
+def datos_panel(request):
+    """Todo lo que necesita el panel web en un solo pedido."""
+    fincas = []
+    for finca in fincas_visibles(request.user):
+        estacion = finca.estaciones.first()
+        lecturas = list(Lectura.objects.filter(estacion__finca=finca).order_by('-fecha')[:40])[::-1]
+        fincas.append({
+            'id': finca.id,
+            'nombre': finca.nombre,
+            'departamento': finca.departamento,
+            'riesgo': riesgo_de_estacion(estacion) if estacion else None,
+            'serie': [{'fecha': l.fecha, 'temperatura': l.temperatura, 'punto_rocio': l.punto_rocio} for l in lecturas],
+        })
+    alertas = Alerta.objects.filter(finca__in=fincas_visibles(request.user), atendida=False)[:10]
+    return Response({'fincas': fincas, 'alertas': AlertaSerializer(alertas, many=True).data})
+
+
+# ---------------- Panel web ----------------
+@login_required
+def panel(request):
+    return render(request, 'heladas/panel.html')
+
