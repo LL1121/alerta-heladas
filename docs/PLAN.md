@@ -28,7 +28,7 @@ El commit inicial contiene una base sólida y funcional. La ejecución de la sui
 | Comando de gestión `crear_demo` (sin secretos en el repo) | ✅ |
 | `demo.sh` que levanta todos los procesos | ✅ |
 | Notificación opcional por `ntfy.sh` | ✅ Desactivada sin configurar |
-| Servidor MCP opcional (`clientes/mcp_heladas.py`) | ⚠️ Importación rota (ver §1.2) |
+| Servidor MCP opcional (`clientes/mcp_heladas.py`) | ✅ Import correcto con `mcp>=2` (`MCPServer`) |
 
 ### 1.2 Bugs confirmados
 
@@ -51,24 +51,11 @@ ultimas = list(lecturas.order_by('-fecha')[:limite])
 return Response(LecturaSerializer(reversed(ultimas), many=True).data)
 ```
 
-#### Bug 2 — Import incorrecto del SDK MCP
+#### Bug 2 — Import MCP (falso positivo)
 
-**Archivo:** `clientes/mcp_heladas.py`, línea 11.
-
-```python
-# Código actual — módulo inexistente en mcp >= 2:
-from mcp.server.mcpserver import MCPServer
-mcp = MCPServer('alerta-heladas')
-```
-
-El SDK MCP v2 expone `FastMCP` en `mcp.server.fastmcp`. El archivo no tiene tests propios.
-
-**Corrección:**
-
-```python
-from mcp.server.fastmcp import FastMCP
-mcp = FastMCP('alerta-heladas')
-```
+La evaluación inicial asumió que `mcp>=2` usaba `FastMCP`. En `mcp==2.3.0` el
+nombre correcto sigue siendo `MCPServer` (`from mcp.server.mcpserver import MCPServer`).
+No requiere cambio de código; verificado en la implementación.
 
 ### 1.3 Problemas de calidad de código
 
