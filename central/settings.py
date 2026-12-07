@@ -12,23 +12,121 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Clave que solo sirve en la demo local. Con DJANGO_DEBUG=0 hay que definir otra.
+CLAVE_DESARROLLO = 'clave-solo-para-desarrollo-local'
+
+
+def modo_debug(entorno=None):
+    """La demo local queda en debug si no se define DJANGO_DEBUG."""
+    entorno = os.environ if entorno is None else entorno
+    return entorno.get('DJANGO_DEBUG', '1') == '1'
+
+
+def clave_secreta(debug, entorno=None):
+    entorno = os.environ if entorno is None else entorno
+    clave = entorno.get('DJANGO_SECRET_KEY') or entorno.get('SECRET_KEY') or ''
+    if not debug:
+        if not clave or clave == CLAVE_DESARROLLO:
+            raise ImproperlyConfigured(
+                'Definí DJANGO_SECRET_KEY en el entorno cuando DJANGO_DEBUG=0.'
+            )
+        return clave
+    return clave or CLAVE_DESARROLLO
+
+
+def hosts_permitidos(debug, bruto):
+    """En debug se acepta cualquier host (notebooks de la red). En producción, lista explícita."""
+    if debug:
+        return ['*']
+    hosts = [parte.strip() for parte in (bruto or '').split(',') if parte.strip()]
+    if not hosts or '*' in hosts:
+        raise ImproperlyConfigured(
+            'Definí DJANGO_ALLOWED_HOSTS (sin *) cuando DJANGO_DEBUG=0.'
+        )
+    return hosts
+
+
+def origenes_csrf(debug, bruto):
+    origenes = [parte.strip() for parte in (bruto or '').split(',') if parte.strip()]
+    if not debug and not origenes:
+        raise ImproperlyConfigured(
+            'Definí DJANGO_CSRF_TRUSTED_ORIGINS cuando DJANGO_DEBUG=0.'
+        )
+    return origenes
+
+
+def cabecera_proxy(debug):
+    """Caddy (detrás de Cloudflare) manda X-Forwarded-Proto. En local no se confía en esa cabecera."""
+    if debug:
+        return None
+    return ('HTTP_X_FORWARDED_PROTO', 'https')
+
+
+def base_de_datos(url, base_dir):
+    """SQLite si no hay DATABASE_URL. Si hay, Postgres.
+
+    `?schema=public` es la convención del servidor (estilo Prisma). libpq no
+    acepta ese parámetro, así que se descarta: Django usa el schema public.
+    ${DB_USER}, ${DB_PASSWORD} y ${DB_NAME} se expanden desde el entorno.
+    """
+    url = (url or '').strip()
+    if not url:
+        return {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': base_dir / 'db.sqlite3',
+        }
+
+    expandida = os.path.expandvars(url)
+    partes = urlsplit(expandida)
+    if partes.scheme not in ('postgres', 'postgresql'):
+        raise ImproperlyConfigured(
+            'DATABASE_URL tiene que empezar con postgresql:// '
+            '(SQLite se usa solo cuando la variable no está).'
+        )
+    if partes.username is None or not partes.hostname or not partes.path.strip('/'):
+        raise ImproperlyConfigured(
+            'DATABASE_URL incompleta: hace falta usuario, host y nombre de base.'
+        )
+
+    opciones = {}
+    for clave, valor in parse_qsl(partes.query, keep_blank_values=True):
+        if clave == 'schema':
+            continue
+        opciones[clave] = valor
+
+    config = {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': unquote(partes.path.lstrip('/')),
+        'USER': unquote(partes.username),
+        'PASSWORD': unquote(partes.password or ''),
+        'HOST': partes.hostname,
+        'PORT': '' if partes.port is None else str(partes.port),
+    }
+    if opciones:
+        config['OPTIONS'] = opciones
+    return config
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-# En producción la clave va en una variable de entorno
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'clave-solo-para-desarrollo-local')
-
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
-
-# En la demo se acepta cualquier host para que entren otras notebooks de la red
-ALLOWED_HOSTS = ['*'] if DEBUG else os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost').split(',')
+DEBUG = modo_debug()
+SECRET_KEY = clave_secreta(DEBUG)
+ALLOWED_HOSTS = hosts_permitidos(DEBUG, os.environ.get('DJANGO_ALLOWED_HOSTS', ''))
+CSRF_TRUSTED_ORIGINS = origenes_csrf(
+    DEBUG, os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', ''),
+)
+SECURE_PROXY_SSL_HEADER = cabecera_proxy(DEBUG)
+# Las cookies seguras rompen la demo por HTTP. Solo se prenden con debug apagado.
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
 
 
 # Application definition
@@ -47,6 +145,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # gunicorn no sirve estáticos: WhiteNoise los entrega desde STATIC_ROOT
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -77,12 +177,10 @@ WSGI_APPLICATION = 'central.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
+# Sin DATABASE_URL sigue SQLite, para que `bash demo.sh` no cambie.
 
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': base_de_datos(os.environ.get('DATABASE_URL', ''), BASE_DIR),
 }
 
 
@@ -121,6 +219,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATIC_ROOT.mkdir(exist_ok=True)
 
 
 # Email (consola en desarrollo; en producción se configura por variable de entorno)
@@ -147,6 +247,7 @@ REST_FRAMEWORK = {
 
 # --- Pronóstico (Open-Meteo, gratis y sin clave) ---
 # online: consulta la API y guarda en la base | offline: usa solo lo guardado | demo: mínima fija
+# En el servidor queda online. La demo local (`demo.sh`) exporta PRONOSTICO_MODO=demo.
 PRONOSTICO_MODO = os.environ.get('PRONOSTICO_MODO', 'online')
 PRONOSTICO_DEMO_MINIMA = float(os.environ.get('PRONOSTICO_DEMO_MINIMA', '-2'))
 PRONOSTICO_MINUTOS_CACHE = 30

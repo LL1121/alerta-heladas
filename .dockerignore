@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+venv
+**/__pycache__
+*.pyc
+db.sqlite3
+.env
+estaciones/tokens_demo.json
+staticfiles
+docs/capturas
+.pytest_cache

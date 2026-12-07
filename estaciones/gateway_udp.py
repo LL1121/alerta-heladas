@@ -6,9 +6,23 @@ Estación --UDP (JSON)--> gateway --HTTP POST + Token--> API Django
 """
 import argparse
 import json
+import os
 import socket
 
 import requests
+
+
+def encabezados(token):
+    """Arma el POST a la API.
+
+    Django rechaza un Host con '_' (RFC 1034), así que `heladas_web:8000` no
+    sirve aunque esté en ALLOWED_HOSTS. API_HOST es el nombre público.
+    """
+    headers = {'Authorization': f'Token {token}'}
+    host = os.environ.get('API_HOST', '').strip()
+    if host:
+        headers['Host'] = host
+    return headers
 
 
 def procesar_datagrama(datos, url_api):
@@ -20,8 +34,12 @@ def procesar_datagrama(datos, url_api):
         return {'estado': 400, 'error': 'Mensaje inválido: se espera JSON con token'}
 
     try:
-        respuesta = requests.post(f'{url_api}/api/lecturas/', json=mensaje,
-                                  headers={'Authorization': f'Token {token}'}, timeout=5)
+        respuesta = requests.post(
+            f'{url_api}/api/lecturas/',
+            json=mensaje,
+            headers=encabezados(token),
+            timeout=5,
+        )
     except requests.RequestException:
         return {'estado': 503, 'error': 'La API no responde'}
 

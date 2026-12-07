@@ -10,8 +10,10 @@ La última lectura cae en la hora actual, así que la noche simulada termina "ah
 """
 import argparse
 import json
+import os
 import random
 import socket
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -19,7 +21,6 @@ from pathlib import Path
 
 import requests
 
-ARCHIVO_TOKENS = Path(__file__).with_name('tokens_demo.json')
 ZONA = timezone(timedelta(hours=-3))  # Mendoza
 
 # temperatura inicial, cuánto baja por lectura, humedad inicial
@@ -27,6 +28,14 @@ PERFILES = {
     'tranquila': (13.0, 0.12, 45),
     'helada': (7.5, 0.38, 62),
 }
+
+
+def ruta_tokens():
+    """Archivo de tokens. En el servidor, TOKENS_DEMO_PATH apunta al volumen compartido."""
+    configurada = os.environ.get('TOKENS_DEMO_PATH', '').strip()
+    if configurada:
+        return Path(configurada)
+    return Path(__file__).resolve().parent / 'tokens_demo.json'
 
 
 def generar_lectura(paso, perfil):
@@ -45,6 +54,15 @@ def enviar_udp(sock, destino, mensaje):
         return {'estado': None, 'error': 'sin respuesta (UDP no garantiza la entrega)'}
 
 
+def encabezados(token):
+    """Igual que el gateway: API_HOST evita el Host `heladas_web`, que Django rechaza."""
+    headers = {'Authorization': f'Token {token}'}
+    host = os.environ.get('API_HOST', '').strip()
+    if host:
+        headers['Host'] = host
+    return headers
+
+
 def enviar_http(url_api, mensaje):
     cuerpo = {clave: valor for clave, valor in mensaje.items() if clave != 'token'}
     token = mensaje['token']
@@ -52,7 +70,7 @@ def enviar_http(url_api, mensaje):
         respuesta = requests.post(
             f'{url_api}/api/lecturas/',
             json=cuerpo,
-            headers={'Authorization': f'Token {token}'},
+            headers=encabezados(token),
             timeout=5,
         )
         cuerpo_respuesta = respuesta.json()
@@ -117,10 +135,11 @@ def main():
     )
     argumentos = parser.parse_args()
 
-    if not ARCHIVO_TOKENS.exists():
-        print("No encuentro tokens_demo.json. Corré antes 'python manage.py crear_demo'.")
-        return
-    tokens = json.loads(ARCHIVO_TOKENS.read_text())
+    archivo = ruta_tokens()
+    if not archivo.exists():
+        print(f"No encuentro {archivo.name}. Corré antes 'python manage.py crear_demo'.")
+        return 1
+    tokens = json.loads(archivo.read_text(encoding='utf-8'))
 
     ahora = datetime.now(ZONA).replace(second=0, microsecond=0)
     inicio = ahora - timedelta(minutes=argumentos.minutos * (argumentos.lecturas - 1))
@@ -135,7 +154,8 @@ def main():
     for hilo in hilos:
         hilo.join()
     print('Fin de la noche simulada.')
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
