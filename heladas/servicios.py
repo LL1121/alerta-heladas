@@ -19,9 +19,16 @@ def riesgo_de_estacion(estacion, hasta=None):
     if ultima is None:
         return None
     ultima_hora = lecturas.filter(fecha__gte=ultima.fecha - timedelta(hours=1))
-    tendencia = tendencia_por_hora([(l.fecha, l.temperatura) for l in ultima_hora])
+    tendencia = tendencia_por_hora([
+        (lectura.fecha, lectura.temperatura) for lectura in ultima_hora
+    ])
     pronostico = obtener_minima(estacion.finca, ultima.fecha)
-    resultado = calcular_riesgo(ultima.temperatura, ultima.punto_rocio, tendencia, pronostico['minima'])
+    resultado = calcular_riesgo(
+        ultima.temperatura,
+        ultima.punto_rocio,
+        tendencia,
+        pronostico['minima'],
+    )
     resultado.update({
         'temperatura': ultima.temperatura,
         'humedad': ultima.humedad,

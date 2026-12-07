@@ -46,12 +46,21 @@ def enviar_udp(sock, destino, mensaje):
 
 
 def enviar_http(url_api, mensaje):
-    token = mensaje.pop('token')
+    cuerpo = {clave: valor for clave, valor in mensaje.items() if clave != 'token'}
+    token = mensaje['token']
     try:
-        respuesta = requests.post(f'{url_api}/api/lecturas/', json=mensaje,
-                                  headers={'Authorization': f'Token {token}'}, timeout=5)
-        cuerpo = respuesta.json()
-        return {'estado': respuesta.status_code, 'riesgo': cuerpo.get('riesgo'), 'alerta': cuerpo.get('alerta')}
+        respuesta = requests.post(
+            f'{url_api}/api/lecturas/',
+            json=cuerpo,
+            headers={'Authorization': f'Token {token}'},
+            timeout=5,
+        )
+        cuerpo_respuesta = respuesta.json()
+        return {
+            'estado': respuesta.status_code,
+            'riesgo': cuerpo_respuesta.get('riesgo'),
+            'alerta': cuerpo_respuesta.get('alerta'),
+        }
     except requests.RequestException:
         return {'estado': None, 'error': 'La API no responde'}
 
@@ -84,14 +93,28 @@ def estacion(nombre, token, perfil, argumentos, inicio):
 def main():
     parser = argparse.ArgumentParser(description='Simulador de estaciones meteorológicas')
     parser.add_argument('--escenario', choices=['tranquila', 'helada'], default='tranquila')
-    parser.add_argument('--congelar', default='estacion_tupungato', help='Estación que se congela en el escenario helada')
+    parser.add_argument(
+        '--congelar',
+        default='estacion_tupungato',
+        help='Estación que se congela en el escenario helada',
+    )
     parser.add_argument('--transporte', choices=['udp', 'http'], default='udp')
     parser.add_argument('--gateway', default='127.0.0.1')
     parser.add_argument('--puerto', type=int, default=9999)
     parser.add_argument('--api', default='http://127.0.0.1:8000')
     parser.add_argument('--lecturas', type=int, default=30)
-    parser.add_argument('--minutos', type=int, default=10, help='Minutos de la noche que representa cada lectura')
-    parser.add_argument('--intervalo', type=float, default=2, help='Segundos reales entre lecturas')
+    parser.add_argument(
+        '--minutos',
+        type=int,
+        default=10,
+        help='Minutos de la noche que representa cada lectura',
+    )
+    parser.add_argument(
+        '--intervalo',
+        type=float,
+        default=2,
+        help='Segundos reales entre lecturas',
+    )
     argumentos = parser.parse_args()
 
     if not ARCHIVO_TOKENS.exists():

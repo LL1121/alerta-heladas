@@ -28,10 +28,19 @@ def escuchar_alertas(cabeceras, cada=2, vueltas=None):
     ultimo_id = 0
     vistas = 0
     while vueltas is None or vistas < vueltas:
-        respuesta = requests.get(f'{URL_API}/api/alertas/', params={'desde_id': ultimo_id}, headers=cabeceras, timeout=5)
+        respuesta = requests.get(
+            f'{URL_API}/api/alertas/',
+            params={'desde_id': ultimo_id},
+            headers=cabeceras,
+            timeout=5,
+        )
         for alerta in sorted(respuesta.json(), key=lambda a: a['id']):
             color = COLORES.get(alerta['nivel'], '')
-            print(f"\a{color} {alerta['nivel']} {NORMAL} {alerta['finca_nombre']}: {alerta['temperatura']} °C -> {alerta['motivo']}")
+            resumen = (
+                f"{alerta['finca_nombre']}: {alerta['temperatura']} °C "
+                f"-> {alerta['motivo']}"
+            )
+            print(f"\a{color} {alerta['nivel']} {NORMAL} {resumen}")
             ultimo_id = max(ultimo_id, alerta['id'])
         vistas += 1
         time.sleep(cada)

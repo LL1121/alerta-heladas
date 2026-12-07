@@ -68,7 +68,8 @@ def lista_lecturas(request):
     if finca:
         lecturas = lecturas.filter(estacion__finca_id=finca)
     limite = int(request.query_params.get('limite', 50))
-    ultimas = lecturas.order_by('-fecha')[:limite]
+    # list() evita AssertionError: Cannot reverse a query once a slice has been taken
+    ultimas = list(lecturas.order_by('-fecha')[:limite])
     return Response(LecturaSerializer(reversed(ultimas), many=True).data)
 
 
@@ -108,14 +109,26 @@ def datos_panel(request):
             'nombre': finca.nombre,
             'departamento': finca.departamento,
             'riesgo': riesgo_de_estacion(estacion) if estacion else None,
-            'serie': [{'fecha': l.fecha, 'temperatura': l.temperatura, 'punto_rocio': l.punto_rocio} for l in lecturas],
+            'serie': [
+                {
+                    'fecha': lectura.fecha,
+                    'temperatura': lectura.temperatura,
+                    'punto_rocio': lectura.punto_rocio,
+                }
+                for lectura in lecturas
+            ],
         })
-    alertas = Alerta.objects.filter(finca__in=fincas_visibles(request.user), atendida=False)[:10]
-    return Response({'fincas': fincas, 'alertas': AlertaSerializer(alertas, many=True).data})
+    alertas = Alerta.objects.filter(
+        finca__in=fincas_visibles(request.user),
+        atendida=False,
+    )[:10]
+    return Response({
+        'fincas': fincas,
+        'alertas': AlertaSerializer(alertas, many=True).data,
+    })
 
 
 # ---------------- Panel web ----------------
 @login_required
 def panel(request):
     return render(request, 'heladas/panel.html')
-
