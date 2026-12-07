@@ -1,0 +1,108 @@
+# Producción — alerta de heladas (Caddy + proxy_net + postgres_core)
+#
+# Los contenedores no publican puertos al host. Caddy, en proxy_net, llega a
+# heladas_web:8000. El gateway UDP y el simulador quedan en esa red: Cloudflare
+# no deja pasar UDP.
+#
+# Requisitos en el VPS:
+#   - la red externa proxy_net
+#   - postgres_core corriendo en esa red
+#   - docs/deploy/init.sql ejecutado una vez
+#   - cp .env.example .env y claves nuevas
+#
+#   docker compose up -d --build
+#
+# El simulador no arranca solo (perfil demo). Ver docs/deploy/DEPLOY.md.
+
+name: alerta-heladas
+
+services:
+  heladas_web:
+    build: .
+    image: heladas_web:latest
+    container_name: heladas_web
+    hostname: heladas_web
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - heladas_datos:/app/var
+    networks:
+      - proxy_net
+    healthcheck:
+      test: ["CMD", "python", "docker/healthcheck.py"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  heladas_gateway:
+    build: .
+    image: heladas_web:latest
+    container_name: heladas_gateway
+    hostname: heladas_gateway
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      RUN_MIGRATIONS: "0"
+      # Django no acepta el Host "heladas_web" (tiene "_"). Este es el nombre público.
+      API_HOST: ${API_HOST:-heladas.lyntrix.com.ar}
+    depends_on:
+      heladas_web:
+        condition: service_healthy
+    command:
+      - python
+      - estaciones/gateway_udp.py
+      - --puerto
+      - "9999"
+      - --api
+      - http://heladas_web:8000
+    networks:
+      - proxy_net
+    healthcheck:
+      test: ["CMD", "python", "docker/healthcheck_udp.py"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # No entra en `docker compose up`. Se dispara a mano: docker compose run --rm heladas_simulador
+  heladas_simulador:
+    build: .
+    image: heladas_web:latest
+    container_name: heladas_simulador
+    hostname: heladas_simulador
+    profiles: ["demo"]
+    restart: "no"
+    env_file:
+      - .env
+    environment:
+      RUN_MIGRATIONS: "0"
+    depends_on:
+      heladas_gateway:
+        condition: service_healthy
+    command:
+      - python
+      - estaciones/simulador.py
+      - --escenario
+      - helada
+      - --gateway
+      - heladas_gateway
+      - --puerto
+      - "9999"
+      - --api
+      - http://heladas_web:8000
+      - --intervalo
+      - "1.5"
+    volumes:
+      - heladas_datos:/app/var
+    networks:
+      - proxy_net
+
+networks:
+  proxy_net:
+    external: true
+
+volumes:
+  heladas_datos:

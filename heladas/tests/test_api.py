@@ -1,4 +1,5 @@
 import json
+import os
 import random
 from datetime import datetime, timedelta
 from unittest import mock
@@ -281,18 +282,49 @@ class GatewayTests(APITestCase):
             def json(self):
                 return {'riesgo': 'BAJO', 'alerta': None}
 
-        with mock.patch(
-            'estaciones.gateway_udp.requests.post',
-            return_value=RespuestaFalsa(),
-        ) as falso_post:
-            resultado = procesar_datagrama(
-                json.dumps(payload).encode('utf-8'),
-                'http://api.local',
-            )
+        with mock.patch.dict(os.environ, {'API_HOST': ''}):
+            with mock.patch(
+                'estaciones.gateway_udp.requests.post',
+                return_value=RespuestaFalsa(),
+            ) as falso_post:
+                resultado = procesar_datagrama(
+                    json.dumps(payload).encode('utf-8'),
+                    'http://api.local',
+                )
 
         self.assertEqual(resultado, {'estado': 201, 'riesgo': 'BAJO', 'alerta': None})
         args, kwargs = falso_post.call_args
         self.assertEqual(args[0], 'http://api.local/api/lecturas/')
         self.assertEqual(kwargs['headers']['Authorization'], f'Token {self.token}')
+        self.assertNotIn('Host', kwargs['headers'])
         self.assertNotIn('token', kwargs['json'])
         self.assertEqual(kwargs['json']['temperatura'], 8.0)
+
+    def test_gateway_manda_el_host_publico(self):
+        payload = {
+            'token': self.token,
+            'temperatura': 8.0,
+            'humedad': 60.0,
+            'fecha': datetime(2026, 7, 1, 23, 0, tzinfo=MENDOZA).isoformat(),
+        }
+
+        class RespuestaFalsa:
+            status_code = 201
+            headers = {'Content-Type': 'application/json'}
+
+            def json(self):
+                return {'riesgo': 'BAJO', 'alerta': None}
+
+        with mock.patch.dict(os.environ, {'API_HOST': 'heladas.lyntrix.com.ar'}):
+            with mock.patch(
+                'estaciones.gateway_udp.requests.post',
+                return_value=RespuestaFalsa(),
+            ) as falso_post:
+                procesar_datagrama(
+                    json.dumps(payload).encode('utf-8'),
+                    'http://heladas_web:8000',
+                )
+
+        headers = falso_post.call_args.kwargs['headers']
+        self.assertEqual(headers['Host'], 'heladas.lyntrix.com.ar')
+        self.assertEqual(headers['Authorization'], f'Token {self.token}')

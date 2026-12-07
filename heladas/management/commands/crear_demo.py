@@ -1,18 +1,18 @@
 """
 Carga los datos de la demo: un productor, tres fincas reales de Mendoza y una estación por finca.
-Cada estación tiene su usuario y su token; los tokens se guardan en estaciones/tokens_demo.json
-para que los use el simulador (ese archivo no se sube al repo).
+Cada estación tiene su usuario y su token. La clave y los tokens se imprimen una sola vez
+(la primera, o con --reiniciar / --mostrar). El archivo no se sube al repo: en local queda
+en estaciones/tokens_demo.json y en el servidor en TOKENS_DEMO_PATH.
 """
 import json
 import os
 import secrets
-from pathlib import Path
 
-from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand
 from rest_framework.authtoken.models import Token
 
+from estaciones.simulador import ruta_tokens
 from heladas.models import Alerta, Estacion, Finca, Lectura, Productor, Pronostico
 
 FINCAS = [
@@ -21,7 +21,6 @@ FINCAS = [
     ('Finca El Carrizal', 'Tunuyán', -33.58, -69.02, 'estacion_tunuyan'),
     ('Finca La Llave', 'San Rafael', -34.62, -68.33, 'estacion_sanrafael'),
 ]
-ARCHIVO_TOKENS = Path(settings.BASE_DIR) / 'estaciones' / 'tokens_demo.json'
 
 
 class Command(BaseCommand):
@@ -29,6 +28,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--reiniciar', action='store_true', help='Borra lecturas, alertas y pronósticos')
+        parser.add_argument(
+            '--mostrar',
+            action='store_true',
+            help='Vuelve a imprimir los tokens. La clave solo se muestra si se regenera.',
+        )
 
     def handle(self, *args, **opciones):
         if opciones['reiniciar']:
@@ -49,12 +53,18 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(
                     f'Usuario productor_demo. Clave (anotala): {clave}'
                 ))
+        elif not opciones['mostrar']:
+            self.stdout.write('Usuario productor_demo ya existía.')
         productor, _ = Productor.objects.get_or_create(
             usuario=usuario,
             defaults={'nombre': 'Cooperativa Valle de Uco (demo)'},
         )
 
+        archivo = ruta_tokens()
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+
         tokens = {}
+        tokens_nuevos = False
         for nombre, departamento, latitud, longitud, usuario_estacion in FINCAS:
             finca, _ = Finca.objects.get_or_create(
                 nombre=nombre,
@@ -75,10 +85,23 @@ class Command(BaseCommand):
                     'nombre': f'Estación {departamento}',
                 },
             )
-            token, _ = Token.objects.get_or_create(user=cuenta)
+            token, token_creado = Token.objects.get_or_create(user=cuenta)
+            if token_creado:
+                tokens_nuevos = True
             tokens[usuario_estacion] = token.key
 
-        ARCHIVO_TOKENS.write_text(json.dumps(tokens, indent=2))
-        self.stdout.write(self.style.SUCCESS(
-            f'Listo: {len(tokens)} estaciones. Tokens en {ARCHIVO_TOKENS.name}'
-        ))
+        archivo.write_text(json.dumps(tokens, indent=2) + '\n', encoding='utf-8')
+        imprimir = tokens_nuevos or creado or opciones['reiniciar'] or opciones['mostrar']
+        if imprimir:
+            for nombre_estacion, clave_token in tokens.items():
+                self.stdout.write(self.style.WARNING(
+                    f'Token {nombre_estacion}: {clave_token}'
+                ))
+            self.stdout.write(self.style.SUCCESS(
+                f'Listo: {len(tokens)} estaciones. Tokens en {archivo.name}'
+            ))
+        else:
+            self.stdout.write(
+                'Tokens de estación ya existían y no se reimprimen. '
+                'Usá --mostrar para verlos otra vez.'
+            )

@@ -1,0 +1,65 @@
+# Verificación de la imagen (CI y local). No es el stack del VPS.
+# El de producción es docker-compose.yml: proxy_net y postgres_core, sin Postgres propio.
+# Acá hay un Postgres efímero, en la red del proyecto, sin publicarlo al host.
+
+name: heladas-ci
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: heladas_user
+      POSTGRES_PASSWORD: ci_only_password
+      POSTGRES_DB: heladas_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U heladas_user -d heladas_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  heladas_web:
+    build: .
+    image: heladas_web:ci
+    container_name: heladas_web
+    environment:
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: ci-only-secret-key-not-for-production-use
+      DJANGO_ALLOWED_HOSTS: heladas.lyntrix.com.ar
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://heladas.lyntrix.com.ar
+      DATABASE_URL: postgresql://heladas_user:ci_only_password@postgres:5432/heladas_db?schema=public
+      PRONOSTICO_MODO: online
+      TOKENS_DEMO_PATH: /app/var/tokens_demo.json
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "docker/healthcheck.py"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  heladas_gateway:
+    build: .
+    image: heladas_web:ci
+    container_name: heladas_gateway
+    environment:
+      RUN_MIGRATIONS: "0"
+      API_HOST: heladas.lyntrix.com.ar
+    depends_on:
+      heladas_web:
+        condition: service_healthy
+    command:
+      - python
+      - estaciones/gateway_udp.py
+      - --puerto
+      - "9999"
+      - --api
+      - http://heladas_web:8000
+    healthcheck:
+      test: ["CMD", "python", "docker/healthcheck_udp.py"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
