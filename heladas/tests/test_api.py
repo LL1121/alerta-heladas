@@ -1,4 +1,5 @@
 import json
+import random
 from datetime import datetime, timedelta
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -9,6 +10,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from estaciones.gateway_udp import procesar_datagrama
+from estaciones.simulador import generar_lectura
 from heladas.models import Alerta, Estacion, Finca, Lectura, Productor
 
 MENDOZA = ZoneInfo('America/Argentina/Mendoza')
@@ -180,6 +182,20 @@ class ApiTests(APITestCase):
         ).json()
         self.assertEqual(len(filtradas), 1)
         self.assertEqual(filtradas[0]['estacion'], 'E1')
+
+    @override_settings(PRONOSTICO_MODO='demo', PRONOSTICO_DEMO_MINIMA=-2.0)
+    def test_demo_crea_alerta_alto_con_escenario_helada(self):
+        """Perfil 'helada' del simulador: 20 lecturas deben disparar ALTO."""
+        random.seed(42)
+        self.como(self.token_estacion)
+        inicio = datetime(2026, 7, 1, 23, 0, tzinfo=MENDOZA)
+        for paso in range(20):
+            temperatura, humedad = generar_lectura(paso, 'helada')
+            self.mandar(temperatura, humedad, inicio + timedelta(minutes=10 * paso))
+
+        niveles = list(Alerta.objects.order_by('fecha').values_list('nivel', flat=True))
+        self.assertIn('ALTO', niveles)
+        self.assertEqual(niveles[-1], 'ALTO')
 
 
 @override_settings(PRONOSTICO_MODO='offline')
