@@ -1,5 +1,7 @@
 from rest_framework.permissions import BasePermission
 
+from .models import Finca
+
 
 class EsEstacion(BasePermission):
     """Solo los usuarios que son estaciones pueden mandar lecturas."""
@@ -18,7 +20,6 @@ class EsProductorOAdmin(BasePermission):
 
 
 def fincas_visibles(usuario):
-    from .models import Finca
     if usuario.is_staff:
         return Finca.objects.all()
     return Finca.objects.filter(productor__usuario=usuario)

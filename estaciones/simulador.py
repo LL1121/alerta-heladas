@@ -46,12 +46,21 @@ def enviar_udp(sock, destino, mensaje):
 
 
 def enviar_http(url_api, mensaje):
-    token = mensaje.pop('token')
+    cuerpo = {clave: valor for clave, valor in mensaje.items() if clave != 'token'}
+    token = mensaje['token']
     try:
-        respuesta = requests.post(f'{url_api}/api/lecturas/', json=mensaje,
-                                  headers={'Authorization': f'Token {token}'}, timeout=5)
-        cuerpo = respuesta.json()
-        return {'estado': respuesta.status_code, 'riesgo': cuerpo.get('riesgo'), 'alerta': cuerpo.get('alerta')}
+        respuesta = requests.post(
+            f'{url_api}/api/lecturas/',
+            json=cuerpo,
+            headers={'Authorization': f'Token {token}'},
+            timeout=5,
+        )
+        cuerpo_respuesta = respuesta.json()
+        return {
+            'estado': respuesta.status_code,
+            'riesgo': cuerpo_respuesta.get('riesgo'),
+            'alerta': cuerpo_respuesta.get('alerta'),
+        }
     except requests.RequestException:
         return {'estado': None, 'error': 'La API no responde'}
 

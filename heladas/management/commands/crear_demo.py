@@ -38,16 +38,21 @@ class Command(BaseCommand):
             self.stdout.write('Se borraron lecturas, alertas y pronósticos.')
 
         usuario, creado = User.objects.get_or_create(username='productor_demo')
-        if creado:
-            # La clave se elige al momento: DEMO_CLAVE o una al azar que se muestra una sola vez
+        # Con --reiniciar (o al crear) se regenera la clave para que la demo no quede bloqueada
+        if creado or opciones['reiniciar']:
             clave = os.environ.get('DEMO_CLAVE') or secrets.token_urlsafe(9)
             usuario.set_password(clave)
             usuario.save()
             if os.environ.get('DEMO_CLAVE'):
-                self.stdout.write('Usuario productor_demo creado con la clave de DEMO_CLAVE.')
+                self.stdout.write('Usuario productor_demo listo con la clave de DEMO_CLAVE.')
             else:
-                self.stdout.write(self.style.WARNING(f'Usuario productor_demo creado. Clave (anotala, no se vuelve a mostrar): {clave}'))
-        productor, _ = Productor.objects.get_or_create(usuario=usuario, defaults={'nombre': 'Cooperativa Valle de Uco (demo)'})
+                self.stdout.write(self.style.WARNING(
+                    f'Usuario productor_demo. Clave (anotala): {clave}'
+                ))
+        productor, _ = Productor.objects.get_or_create(
+            usuario=usuario,
+            defaults={'nombre': 'Cooperativa Valle de Uco (demo)'},
+        )
 
         tokens = {}
         for nombre, departamento, latitud, longitud, usuario_estacion in FINCAS:

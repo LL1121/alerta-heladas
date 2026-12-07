@@ -68,7 +68,8 @@ def lista_lecturas(request):
     if finca:
         lecturas = lecturas.filter(estacion__finca_id=finca)
     limite = int(request.query_params.get('limite', 50))
-    ultimas = lecturas.order_by('-fecha')[:limite]
+    # list() evita AssertionError: Cannot reverse a query once a slice has been taken
+    ultimas = list(lecturas.order_by('-fecha')[:limite])
     return Response(LecturaSerializer(reversed(ultimas), many=True).data)
 
 
