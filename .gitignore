@@ -4,3 +4,7 @@ __pycache__/
 db.sqlite3
 .env
 estaciones/tokens_demo.json
+node_modules/
+package.json
+package-lock.json
+s2.js

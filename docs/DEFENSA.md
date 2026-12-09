@@ -1,96 +1,81 @@
 # Guion de defensa — Alerta temprana de heladas
 
 Proyecto final de **Programación III** (tecnicatura, Mendoza).
-API cliente–servidor funcionando, con demo en vivo en menos de un minuto.
+API cliente–servidor funcionando, con demo en vivo desde el panel.
 
 ---
 
-## 1. Arranque desde cero (PC nueva)
-
-Requisitos: Python 3.12 o 3.13.
+## 1. Arranque desde cero
 
 ```bash
-git clone <url-del-repo>
-cd alerta-heladas
-python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
-# Arranca API + gateway UDP + XML-RPC (sin internet: PRONOSTICO_MODO=demo)
-bash demo.sh --helada
+bash demo.sh
 ```
 
-El script imprime la URL del panel, el usuario `productor_demo` y la clave
-generada en el momento (o la de `DEMO_CLAVE` si la definiste).
+`demo.sh` levanta Django (`DEMO_MODO=1`), gateway UDP, XML-RPC y el **simulador continuo**
+en comportamiento NORMAL. Los botones del panel cambian el escenario en vivo.
 
-**Opcional — push al celular (apagado por defecto):**
+### Credenciales (solo demo local)
 
-```bash
-export NTFY_TOPICO=heladas-demo-tu-nombre
-# Abrí la app ntfy y suscribite a ese tópico; reiniciá demo.sh
-```
-
-**Opcional — MCP (TP optativo):**
-
-```bash
-pip install -r requirements-opcional.txt
-# Obtener token del productor tras el login:
-#   curl -X POST http://127.0.0.1:8000/api/token/ -d 'username=productor_demo&password=…'
-HELADAS_TOKEN=… python clientes/mcp_heladas.py
-```
-
----
-
-## 2. Mapa de terminales
-
-| Terminal | Proceso | Qué demuestra |
+| Usuario | Clave | Ve |
 |---|---|---|
-| 1 | `bash demo.sh --helada` | Django + gateway UDP + RPC (+ simulador si `--helada`) |
-| 2 | Navegador → `/panel/` | Templates Django, Session auth, polling JSON |
-| 3 | `cliente_alertas.py` | Cliente REST con Token auth (TP9) |
-| 4 | `cliente_rpc.py` | Cliente XML-RPC (TP5) — opcional si ya corriste `--helada` |
-
-Con `bash demo.sh --helada` alcanza la Terminal 1 + el navegador: en menos de
-60 s aparece la alerta ALTO en Tupungato.
+| `admin_demo` | `admin_demo` | Todas las fincas, `/admin/`, controles de simulación |
+| `productor_demo` | `productor_demo` | Solo sus fincas + controles de simulación |
 
 ---
 
-## 3. Qué señalar en el código (por TP)
+## 2. Guion corto con los botones (≈ 2 minutos)
 
-| TP / Unidad | Archivo | Qué mirar |
+1. Entrá al panel como `admin_demo` / `admin_demo`.
+2. Verificá la sección **Modo demo / Simulación** (solo con `DEMO_MODO=1`).
+3. Dejá correr unos segundos: las tres fincas muestran perfiles distintos (Tupungato más frío).
+4. Pulsá **Helada (ALTO)**. El simulador cambia de curva; en menos de un minuto
+   la tarjeta de Los Álamos pasa MEDIO → ALTO, aparece el banner, un toast y (si no está
+   silenciado) un beep. La alerta se creó por el pipeline real, no se insertó a mano.
+5. Pulsá **Estación caída**: Tupungato queda “sin lecturas”.
+6. Pulsá **Sensor fuera de rango**: el servidor rechaza la lectura (400).
+7. Pulsá **API pronóstico caída**: la mínima muestra fallback / sin datos.
+8. Pulsá **Probar notificación** (consola del servidor; ntfy solo si hay tópico).
+9. Pulsá **Resetear demo** → vuelve a normal y limpia alertas/lecturas.
+10. (Opcional) Salí y entrá como `productor_demo`: solo ve sus fincas.
+
+---
+
+## 3. Mapa de procesos
+
+| Proceso | Puerto | Rol |
 |---|---|---|
-| TP4 · Sockets UDP | `estaciones/simulador.py` (`enviar_udp`) | `socket.SOCK_DGRAM`, `sendto`, `recvfrom` |
-| TP4 · Gateway | `estaciones/gateway_udp.py` | `bind`, traduce UDP→HTTP con Token |
-| TP5 · XML-RPC | `heladas/management/commands/servidor_rpc.py` | `SimpleXMLRPCServer`, `register_function` |
-| TP5 · Cliente RPC | `clientes/cliente_rpc.py` | `xmlrpc.client.ServerProxy` |
-| Django templates/forms | `heladas/templates/heladas/login.html`, `panel.html` | `{% csrf_token %}`, `LoginView` |
-| JsonResponse / API | `heladas/views.py` (`datos_panel`) | Un endpoint para todo el panel |
-| DRF | `heladas/serializers.py`, `views.py` | `@api_view`, validación de rango |
-| DRF + Token | `heladas/permisos.py`, `/api/token/` | `EsEstacion` vs `EsProductorOAdmin` |
-| Regla de riesgo | `heladas/riesgo.py` (docstring) | Modelo simple, no científico; puntos |
-| Open-Meteo | `heladas/pronostico.py` | Caché en BD, fallback offline / demo |
-| MCP optativo | `clientes/mcp_heladas.py` | Otro cliente REST, herramientas IA |
+| `manage.py runserver` | 8000 | API + panel |
+| `gateway_udp.py` | 9999/UDP | Estaciones → HTTP |
+| `servidor_rpc.py` | 9000 | XML-RPC |
+| `simulador.py --continuo` | — | Lee `/api/demo/escenario/` y manda lecturas |
 
 ---
 
-## 4. Flujo de la demo en vivo (≈ 1 minuto)
+## 4. Qué señalar en el código (por TP)
 
-1. `bash demo.sh --helada` → anotá la clave.
-2. Abrí `http://127.0.0.1:8000/panel/` e ingresá con `productor_demo`.
-3. En la consola del simulador aparece la temperatura bajando en Tupungato.
-4. El panel pinta la tarjeta en amarillo (MEDIO) y luego en rojo (ALTO) con pulso.
-5. (Opcional) En otra terminal: `HELADAS_USUARIO=productor_demo HELADAS_CLAVE='…' python clientes/cliente_alertas.py` → la alerta llega en color.
-6. (Opcional) `python clientes/cliente_rpc.py` → `Finca Los Álamos: ALTO …`.
+| TP | Archivo | Concepto |
+|---|---|---|
+| TP4 UDP | `estaciones/simulador.py`, `gateway_udp.py` | `SOCK_DGRAM`, gateway UDP→HTTP |
+| TP5 RPC | `servidor_rpc.py`, `cliente_rpc.py` | `SimpleXMLRPCServer` |
+| Django templates | `panel.html`, `login.html` | forms, CSRF, polling |
+| DRF + Token | `permisos.py`, `/api/token/` | `EsEstacion` / `EsProductorOAdmin` |
+| Regla de riesgo | `riesgo.py` | modelo simple, no científico |
+| Demo viva | `heladas/demo.py`, `/api/demo/simular/` | escenario en BD; simulador reacciona |
+
+### Simulador realista
+
+Cada estación tiene perfil propio (Tupungato más frío). Curva nocturna no lineal,
+random walk, rachas de viento y humedad ligada a la temperatura.
+`--semilla N` hace las lecturas reproducibles.
 
 ---
 
 ## 5. Honestidad sobre el modelo
 
 La regla de riesgo **no es un modelo científico**. Usa temperatura, tendencia,
-punto de rocío (Magnus) y la mínima de Open-Meteo (o una mínima fija en modo
-demo) con un sistema de puntos documentado en `heladas/riesgo.py`. Sirve para
-demostrar el pipeline cliente–servidor y disparar una alerta en vivo, no para
-tomar decisiones agronómicas reales.
+punto de rocío y mínima de Open-Meteo (o fija en modo demo) con un sistema de puntos.
 
 ---
 
@@ -98,6 +83,6 @@ tomar decisiones agronómicas reales.
 
 Ver `docs/capturas/`:
 
-- `login.png` — pantalla de ingreso
-- `panel_inicio.png` — panel sin alertas / inicio
-- `panel_alerta.png` — panel con alerta ALTO en vivo
+- `login.png` — ingreso
+- `panel_inicio.png` — panel en normal + sección de simulación
+- `panel_alerta.png` — banner / toast / ALTO tras pulsar Helada
