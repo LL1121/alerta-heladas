@@ -145,7 +145,8 @@ class ProduccionSettingsTests(SimpleTestCase):
         self.assertIn('container_name: heladas_web', texto)
         self.assertIn('container_name: heladas_gateway', texto)
         self.assertIn('container_name: heladas_simulador', texto)
-        self.assertIn('profiles: ["demo"]', texto)
+        self.assertNotIn('profiles:', texto)  # el simulador continuo arranca con el stack
+        self.assertIn('--continuo', texto)
         self.assertIn('proxy_net', texto)
         ci = (settings.BASE_DIR / 'docker-compose.ci.yml').read_text(encoding='utf-8')
         self.assertNotIn('\nports:', '\n' + ci)

@@ -187,11 +187,17 @@ class ApiTests(APITestCase):
     @override_settings(PRONOSTICO_MODO='demo', PRONOSTICO_DEMO_MINIMA=-2.0)
     def test_demo_crea_alerta_alto_con_escenario_helada(self):
         """Perfil 'helada' del simulador: 20 lecturas deben disparar ALTO."""
-        random.seed(42)
+        rng = random.Random(42)
         self.como(self.token_estacion)
         inicio = datetime(2026, 7, 1, 23, 0, tzinfo=MENDOZA)
         for paso in range(20):
-            temperatura, humedad = generar_lectura(paso, 'helada')
+            temperatura, humedad = generar_lectura(
+                'estacion_tupungato',
+                paso,
+                escenario='helada',
+                rng=rng,
+                total_pasos=20,
+            )
             self.mandar(temperatura, humedad, inicio + timedelta(minutes=10 * paso))
 
         niveles = list(Alerta.objects.order_by('fecha').values_list('nivel', flat=True))

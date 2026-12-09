@@ -1,8 +1,13 @@
 """
-Carga los datos de la demo: un productor, tres fincas reales de Mendoza y una estación por finca.
-Cada estación tiene su usuario y su token. La clave y los tokens se imprimen una sola vez
-(la primera, o con --reiniciar / --mostrar). El archivo no se sube al repo: en local queda
-en estaciones/tokens_demo.json y en el servidor en TOKENS_DEMO_PATH.
+Carga los datos de la demo: admin_demo, productor_demo, tres fincas reales de Mendoza y una
+estación por finca. Cada estación tiene su usuario y su token. Las claves y los tokens se
+imprimen una sola vez (la primera, o con --reiniciar / --mostrar). El archivo de tokens no se
+sube al repo: en local queda en estaciones/tokens_demo.json y en el servidor en TOKENS_DEMO_PATH.
+
+Claves de los usuarios demo (nunca fijas por defecto):
+  DEMO_CLAVE_ADMIN       clave de admin_demo      (si falta, se genera una al azar)
+  DEMO_CLAVE_PRODUCTOR   clave de productor_demo  (DEMO_CLAVE es un alias; si falta, al azar)
+demo.sh exporta claves sencillas solo para la demo local de aula.
 """
 import json
 import os
@@ -13,7 +18,7 @@ from django.core.management.base import BaseCommand
 from rest_framework.authtoken.models import Token
 
 from estaciones.simulador import ruta_tokens
-from heladas.models import Alerta, Estacion, Finca, Lectura, Productor, Pronostico
+from heladas.models import Alerta, DemoEstado, Estacion, Finca, Lectura, Productor, Pronostico
 
 FINCAS = [
     # nombre, departamento, latitud, longitud, usuario de la estación
@@ -24,37 +29,56 @@ FINCAS = [
 
 
 class Command(BaseCommand):
-    help = 'Crea productor, fincas y estaciones de demostración'
+    help = 'Crea admin, productor, fincas y estaciones de demostración'
 
     def add_arguments(self, parser):
-        parser.add_argument('--reiniciar', action='store_true', help='Borra lecturas, alertas y pronósticos')
+        parser.add_argument(
+            '--reiniciar',
+            action='store_true',
+            help='Borra lecturas, alertas, pronósticos y estado demo; regenera las claves',
+        )
         parser.add_argument(
             '--mostrar',
             action='store_true',
-            help='Vuelve a imprimir los tokens. La clave solo se muestra si se regenera.',
+            help='Vuelve a imprimir los tokens. Las claves solo se muestran si se regeneran.',
         )
+
+    def _usuario_demo(self, username, es_admin, clave_fija, opciones):
+        """Crea el usuario y fija su clave al crearlo, con --reiniciar o si hay clave fija."""
+        usuario, creado = User.objects.get_or_create(username=username)
+        usuario.is_staff = es_admin
+        usuario.is_superuser = es_admin
+        if creado or opciones['reiniciar'] or clave_fija:
+            clave = clave_fija or secrets.token_urlsafe(12)
+            usuario.set_password(clave)
+            if clave_fija:
+                self.stdout.write(f'Usuario {username} listo con la clave configurada en el entorno.')
+            else:
+                self.stdout.write(self.style.WARNING(
+                    f'Usuario {username}. Clave (anotala): {clave}'
+                ))
+        elif not opciones['mostrar']:
+            self.stdout.write(f'Usuario {username} ya existía.')
+        usuario.save()
+        return usuario, creado
 
     def handle(self, *args, **opciones):
         if opciones['reiniciar']:
             Lectura.objects.all().delete()
             Alerta.objects.all().delete()
             Pronostico.objects.all().delete()
-            self.stdout.write('Se borraron lecturas, alertas y pronósticos.')
+            DemoEstado.objects.all().delete()
+            self.stdout.write('Se borraron lecturas, alertas, pronósticos y estado demo.')
 
-        usuario, creado = User.objects.get_or_create(username='productor_demo')
-        # Con --reiniciar (o al crear) se regenera la clave para que la demo no quede bloqueada
-        if creado or opciones['reiniciar']:
-            clave = os.environ.get('DEMO_CLAVE') or secrets.token_urlsafe(9)
-            usuario.set_password(clave)
-            usuario.save()
-            if os.environ.get('DEMO_CLAVE'):
-                self.stdout.write('Usuario productor_demo listo con la clave de DEMO_CLAVE.')
-            else:
-                self.stdout.write(self.style.WARNING(
-                    f'Usuario productor_demo. Clave (anotala): {clave}'
-                ))
-        elif not opciones['mostrar']:
-            self.stdout.write('Usuario productor_demo ya existía.')
+        _, admin_creado = self._usuario_demo(
+            'admin_demo', True, os.environ.get('DEMO_CLAVE_ADMIN', '').strip(), opciones,
+        )
+        clave_productor = (
+            os.environ.get('DEMO_CLAVE_PRODUCTOR', '').strip()
+            or os.environ.get('DEMO_CLAVE', '').strip()
+        )
+        usuario, creado = self._usuario_demo('productor_demo', False, clave_productor, opciones)
+        creado = creado or admin_creado
         productor, _ = Productor.objects.get_or_create(
             usuario=usuario,
             defaults={'nombre': 'Cooperativa Valle de Uco (demo)'},
@@ -75,6 +99,10 @@ class Command(BaseCommand):
                     'longitud': longitud,
                 },
             )
+            # Si la finca ya existía sin productor correcto, la reasignamos al demo
+            if finca.productor_id != productor.id:
+                finca.productor = productor
+                finca.save(update_fields=['productor'])
             cuenta, _ = User.objects.get_or_create(username=usuario_estacion)
             cuenta.set_unusable_password()  # la estación entra solo con token
             cuenta.save()
@@ -90,6 +118,7 @@ class Command(BaseCommand):
                 tokens_nuevos = True
             tokens[usuario_estacion] = token.key
 
+        DemoEstado.actual()  # asegura el singleton en normal
         archivo.write_text(json.dumps(tokens, indent=2) + '\n', encoding='utf-8')
         imprimir = tokens_nuevos or creado or opciones['reiniciar'] or opciones['mostrar']
         if imprimir:

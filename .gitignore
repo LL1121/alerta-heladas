@@ -5,3 +5,7 @@ db.sqlite3
 .env
 estaciones/tokens_demo.json
 staticfiles/
+node_modules/
+package.json
+package-lock.json
+s2.js

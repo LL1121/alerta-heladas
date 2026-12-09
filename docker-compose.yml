@@ -12,7 +12,8 @@
 #
 #   docker compose up -d --build
 #
-# El simulador no arranca solo (perfil demo). Ver docs/deploy/DEPLOY.md.
+# El simulador corre siempre en modo normal (--continuo) y reacciona a los botones del panel
+# cuando DEMO_MODO=1 en .env. Ver docs/deploy/DEPLOY.md.
 
 name: alerta-heladas
 
@@ -67,14 +68,13 @@ services:
       retries: 3
       start_period: 15s
 
-  # No entra en `docker compose up`. Se dispara a mano: docker compose run --rm heladas_simulador
+  # Simulador continuo: datos normales todo el tiempo; consulta /api/demo/escenario/ en cada ciclo.
   heladas_simulador:
     build: .
     image: heladas_web:latest
     container_name: heladas_simulador
     hostname: heladas_simulador
-    profiles: ["demo"]
-    restart: "no"
+    restart: unless-stopped
     env_file:
       - .env
     environment:
@@ -85,8 +85,7 @@ services:
     command:
       - python
       - estaciones/simulador.py
-      - --escenario
-      - helada
+      - --continuo
       - --gateway
       - heladas_gateway
       - --puerto

@@ -109,21 +109,13 @@ Esos tokens quedan en el volumen `heladas_datos` (`/app/var/tokens_demo.json`), 
 
 Panel: <https://heladas.lyntrix.com.ar/panel/>
 
-## 7. Modo helada (apagado por defecto)
+## 7. Modo demo y simulador continuo
 
-No corre al hacer `up`. Con la web y el gateway ya healthy:
+Con `DEMO_MODO=1` en `.env`, el panel muestra los botones de simulación (solo para `admin_demo`, `productor_demo` o staff, con login). `heladas_simulador` arranca con `docker compose up -d`, corre siempre en normal (`--continuo`, `restart: unless-stopped`) y consulta `/api/demo/escenario/` en cada ciclo. Al apretar "Helada (ALTO)", las estaciones mandan lecturas de pre-helada por UDP → gateway → API, y la alerta ALTO sale por la regla de riesgo en menos de un minuto. "Normal" o "Resetear" lo devuelve a la calma.
 
-```bash
-docker compose run --rm heladas_simulador
-```
+Para apagarlo: `DEMO_MODO=0` en `.env` y `docker compose up -d`. Para ver el simulador: `docker logs -f heladas_simulador`.
 
-Eso ejecuta `estaciones/simulador.py --escenario helada` contra `heladas_gateway` por UDP, dentro de `proxy_net`. En el panel, la estación de Tupungato tiene que llegar a alerta ALTO en menos de un minuto.
-
-Para cortar una corrida que quedó colgada:
-
-```bash
-docker rm -f heladas_simulador
-```
+Las claves de `admin_demo` y `productor_demo` salen al azar en `crear_demo` (o de `DEMO_CLAVE_ADMIN` / `DEMO_CLAVE_PRODUCTOR`). No hay claves fijas en el servidor.
 
 `PRONOSTICO_MODO` sigue en `online`. No lo pases a `demo` salvo que quieras una mínima fija en lugar de Open-Meteo; si lo hacés, `docker compose up -d` para recrear `heladas_web`.
 

@@ -75,3 +75,40 @@ class Alerta(models.Model):
 
     def __str__(self):
         return f'{self.finca} {self.nivel}'
+
+
+class DemoEstado(models.Model):
+    """Singleton: escenario vivo que el simulador consulta en cada ciclo."""
+
+    NORMAL = 'normal'
+    HELADA = 'helada'
+    MEDIO = 'medio'
+    OFFLINE = 'offline'
+    FUERA_DE_RANGO = 'fuera_de_rango'
+    PRONOSTICO_CAIDO = 'pronostico_caido'
+    ESCENARIOS = [
+        (NORMAL, 'Noche normal'),
+        (HELADA, 'Noche de helada'),
+        (MEDIO, 'Riesgo medio'),
+        (OFFLINE, 'Estación sin datos'),
+        (FUERA_DE_RANGO, 'Sensor fuera de rango'),
+        (PRONOSTICO_CAIDO, 'API de pronóstico caída'),
+    ]
+
+    escenario = models.CharField(max_length=32, choices=ESCENARIOS, default=NORMAL)
+    estacion_objetivo = models.CharField(
+        max_length=64,
+        default='estacion_tupungato',
+        help_text='Estación afectada por helada/offline/fuera_de_rango',
+    )
+    forzar_fallo_pronostico = models.BooleanField(default=False)
+    actualizado = models.DateTimeField(auto_now=True)
+    mensaje = models.CharField(max_length=200, blank=True)
+
+    def __str__(self):
+        return f'Demo: {self.escenario}'
+
+    @classmethod
+    def actual(cls):
+        estado, _ = cls.objects.get_or_create(pk=1)
+        return estado
