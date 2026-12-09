@@ -1,6 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
+from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -177,7 +178,9 @@ def cambiar_escenario_demo(request):
 
 # ---------------- Panel web ----------------
 @login_required
+@ensure_csrf_cookie
 def panel(request):
+    """Asegura la cookie csrftoken para que el JS pueda POSTear a /api/demo/simular/."""
     return render(request, 'heladas/panel.html', {
         'demo_modo': demo_habilitado(),
         'puede_simular': puede_controlar_demo(request.user),

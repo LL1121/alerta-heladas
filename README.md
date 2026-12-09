@@ -18,19 +18,21 @@ Abre `http://127.0.0.1:8000/panel/`.
 | Usuario | Clave | Rol |
 |---|---|---|
 | `admin_demo` | `admin_demo` | Staff/superuser: todas las fincas, Django admin, controles de simulación |
-| `productor_demo` | `productor_demo` | Productor: solo sus fincas/estaciones/alertas + simulación |
+| `productor_demo` | `productor_demo` | Solo Los Álamos y El Carrizal + simulación |
 
-**Solo `demo.sh` (local) usa esas claves sencillas.** `python manage.py crear_demo` las genera al azar si no definís `DEMO_CLAVE_ADMIN` / `DEMO_CLAVE_PRODUCTOR`, y en producción se usan claves fuertes.
+`productor_otro` tiene La Llave (clave al azar) para aislar roles; no hace falta usarlo en la demo.
+
+**Solo `demo.sh` (local) usa esas claves sencillas.** `python manage.py crear_demo` las genera al azar si no definís `DEMO_CLAVE_ADMIN` / `DEMO_CLAVE_PRODUCTOR`.
 
 ### Controles del panel
 
-Con `DEMO_MODO=1` (lo pone `demo.sh`) aparece **Modo demo / Simulación**:
+Con `DEMO_MODO=1` aparece **Modo demostración**:
 
-- **Helada (ALTO)** — el simulador continuo pasa a curva de noche fría; la alerta sale por UDP→API→regla de riesgo
-- **Riesgo medio** / **Normal** / **Estación caída** / **Sensor fuera de rango** / **API pronóstico caída**
+- **Helada (ALTO)** — curva de noche fría + mínima demo bajo cero; alerta por UDP→API→riesgo
+- **Riesgo medio** / **Normal** (mínima demo suave → BAJO) / **Estación caída** / **Sensor fuera de rango** / **API pronóstico caída**
 - **Probar notificación** / **Resetear demo**
 
-El simulador (`estaciones/simulador.py --continuo`) consulta `/api/demo/escenario/` en cada ciclo.
+El simulador continuo consulta `/api/demo/escenario/` en cada ciclo.
 
 ## Tests
 

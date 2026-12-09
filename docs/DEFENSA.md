@@ -21,24 +21,30 @@ en comportamiento NORMAL. Los botones del panel cambian el escenario en vivo.
 | Usuario | Clave | Ve |
 |---|---|---|
 | `admin_demo` | `admin_demo` | Todas las fincas, `/admin/`, controles de simulación |
-| `productor_demo` | `productor_demo` | Solo sus fincas + controles de simulación |
+| `productor_demo` | `productor_demo` | Solo Los Álamos y El Carrizal + simulación |
+
+`productor_otro` existe con La Llave (clave al azar) para demostrar el aislamiento de roles;
+no hace falta loguearse con él.
+
+En producción las claves salen de `DEMO_CLAVE_*` o se generan al azar (nunca fijas en el repo).
 
 ---
 
 ## 2. Guion corto con los botones (≈ 2 minutos)
 
 1. Entrá al panel como `admin_demo` / `admin_demo`.
-2. Verificá la sección **Modo demo / Simulación** (solo con `DEMO_MODO=1`).
-3. Dejá correr unos segundos: las tres fincas muestran perfiles distintos (Tupungato más frío).
-4. Pulsá **Helada (ALTO)**. El simulador cambia de curva; en menos de un minuto
-   la tarjeta de Los Álamos pasa MEDIO → ALTO, aparece el banner, un toast y (si no está
-   silenciado) un beep. La alerta se creó por el pipeline real, no se insertó a mano.
+2. Verificá **Modo demostración**: en Normal las fincas quedan en BAJO (mínima de
+   pronóstico demo suave, ~6 °C; no es un modelo científico).
+3. Dejá correr unos segundos: perfiles distintos (Tupungato más frío).
+4. Pulsá **Helada (ALTO)**. El simulador cambia de curva y el pronóstico demo baja
+   bajo cero; en menos de un minuto Los Álamos pasa MEDIO → ALTO (banner + toast).
+   La alerta sale por el pipeline real, no se inserta a mano.
 5. Pulsá **Estación caída**: Tupungato queda “sin lecturas”.
 6. Pulsá **Sensor fuera de rango**: el servidor rechaza la lectura (400).
 7. Pulsá **API pronóstico caída**: la mínima muestra fallback / sin datos.
-8. Pulsá **Probar notificación** (consola del servidor; ntfy solo si hay tópico).
+8. Pulsá **Probar notificación** (consola; ntfy solo si hay tópico).
 9. Pulsá **Resetear demo** → vuelve a normal y limpia alertas/lecturas.
-10. (Opcional) Salí y entrá como `productor_demo`: solo ve sus fincas.
+10. Salí y entrá como `productor_demo`: solo ve Los Álamos y El Carrizal (no La Llave).
 
 ---
 
@@ -64,18 +70,23 @@ en comportamiento NORMAL. Los botones del panel cambian el escenario en vivo.
 | Regla de riesgo | `riesgo.py` | modelo simple, no científico |
 | Demo viva | `heladas/demo.py`, `/api/demo/simular/` | escenario en BD; simulador reacciona |
 
-### Simulador realista
+### Pronóstico en modo demo
 
-Cada estación tiene perfil propio (Tupungato más frío). Curva nocturna no lineal,
-random walk, rachas de viento y humedad ligada a la temperatura.
-`--semilla N` hace las lecturas reproducibles.
+Con `PRONOSTICO_MODO=demo` la mínima sigue el escenario del panel (normal ≈ 6 °C,
+medio ≈ 1,5 °C, helada ≤ 0 °C). Está documentado: no pretende ser Open-Meteo real.
+
+### CSRF en producción
+
+El panel manda `X-CSRFToken` (cookie `csrftoken` + respaldo de plantilla).
+`CSRF_TRUSTED_ORIGINS` incluye `https://heladas.lyntrix.com.ar` y
+`SECURE_PROXY_SSL_HEADER` confía en Caddy/Cloudflare.
 
 ---
 
 ## 5. Honestidad sobre el modelo
 
 La regla de riesgo **no es un modelo científico**. Usa temperatura, tendencia,
-punto de rocío y mínima de Open-Meteo (o fija en modo demo) con un sistema de puntos.
+punto de rocío y mínima de Open-Meteo (o fija según escenario en modo demo).
 
 ---
 
@@ -84,5 +95,6 @@ punto de rocío y mínima de Open-Meteo (o fija en modo demo) con un sistema de 
 Ver `docs/capturas/`:
 
 - `login.png` — ingreso
-- `panel_inicio.png` — panel en normal + sección de simulación
-- `panel_alerta.png` — banner / toast / ALTO tras pulsar Helada
+- `panel_inicio.png` — panel en normal + modo demostración (BAJO)
+- `panel_alerta.png` — banner / toast / ALTO tras Helada
+- `panel_productor.png` — vista de `productor_demo` (solo sus fincas)

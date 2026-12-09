@@ -14,6 +14,8 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from rest_framework.authtoken.models import Token
 
+from heladas.models import Finca
+
 SONDA = r"""
 import json
 import os
@@ -42,6 +44,9 @@ print(json.dumps({
     "MIDDLEWARE": cfg.MIDDLEWARE,
     "SESSION_COOKIE_SECURE": cfg.SESSION_COOKIE_SECURE,
     "CSRF_COOKIE_SECURE": cfg.CSRF_COOKIE_SECURE,
+    "CSRF_COOKIE_HTTPONLY": cfg.CSRF_COOKIE_HTTPONLY,
+    "CSRF_COOKIE_SAMESITE": cfg.CSRF_COOKIE_SAMESITE,
+    "SESSION_COOKIE_SAMESITE": cfg.SESSION_COOKIE_SAMESITE,
 }))
 """
 
@@ -107,6 +112,9 @@ class ProduccionSettingsTests(SimpleTestCase):
         self.assertEqual(datos['PROXY'], ['HTTP_X_FORWARDED_PROTO', 'https'])
         self.assertTrue(datos['SESSION_COOKIE_SECURE'])
         self.assertTrue(datos['CSRF_COOKIE_SECURE'])
+        self.assertFalse(datos['CSRF_COOKIE_HTTPONLY'])
+        self.assertEqual(datos['CSRF_COOKIE_SAMESITE'], 'Lax')
+        self.assertEqual(datos['SESSION_COOKIE_SAMESITE'], 'Lax')
         self.assertEqual(datos['ENGINE'], 'django.db.backends.postgresql')
         self.assertEqual(datos['NAME'], 'heladas_db')
         self.assertEqual(datos['USER'], 'heladas_user')
@@ -207,3 +215,16 @@ class SaludYDemoTests(TestCase):
         call_command('crear_demo', '--mostrar', stdout=tercera)
         self.assertIn(clave_token, tercera.getvalue())
         self.assertNotIn('Clave (anotala):', tercera.getvalue())
+
+        # Roles: productor_demo no ve La Llave; productor_otro sí
+        propias = set(
+            Finca.objects.filter(productor__usuario__username='productor_demo')
+            .values_list('nombre', flat=True)
+        )
+        ajenas = set(
+            Finca.objects.filter(productor__usuario__username='productor_otro')
+            .values_list('nombre', flat=True)
+        )
+        self.assertEqual(propias, {'Finca Los Álamos', 'Finca El Carrizal'})
+        self.assertEqual(ajenas, {'Finca La Llave'})
+        self.assertTrue(User.objects.get(username='admin_demo').is_staff)
