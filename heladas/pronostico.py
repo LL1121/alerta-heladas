@@ -33,11 +33,33 @@ def minima_en_ventana(horas, desde, cantidad_horas=12):
     return min(valores) if valores else None
 
 
+# Mínimas del modo demo según escenario vivo (no es un modelo científico).
+# normal → suave (BAJO); medio → fresca; helada → bajo cero (suma puntos ALTO).
+MINIMAS_DEMO_POR_ESCENARIO = {
+    DemoEstado.NORMAL: 6.0,
+    DemoEstado.MEDIO: 1.5,
+    DemoEstado.HELADA: -2.0,
+    DemoEstado.OFFLINE: 6.0,
+    DemoEstado.FUERA_DE_RANGO: 6.0,
+    DemoEstado.PRONOSTICO_CAIDO: 6.0,
+}
+
+
 def _fallo_pronostico_forzado():
     """El modo demo puede simular Open-Meteo caída sin tocar settings globales."""
     if not getattr(settings, 'DEMO_MODO', False):
         return False
     return DemoEstado.actual().forzar_fallo_pronostico
+
+
+def minima_demo_segun_escenario():
+    """Mínima fija acorde al escenario del panel (documentada, no científica)."""
+    estado = DemoEstado.actual()
+    if estado.escenario == DemoEstado.HELADA:
+        # Permite override con PRONOSTICO_DEMO_MINIMA (p. ej. demo.sh)
+        return float(settings.PRONOSTICO_DEMO_MINIMA), f'demo/{estado.escenario}'
+    minima = MINIMAS_DEMO_POR_ESCENARIO.get(estado.escenario, 6.0)
+    return minima, f'demo/{estado.escenario}'
 
 
 def obtener_minima(finca, desde=None):
@@ -55,7 +77,8 @@ def obtener_minima(finca, desde=None):
         }
 
     if modo == 'demo':
-        return {'minima': settings.PRONOSTICO_DEMO_MINIMA, 'fuente': 'demo'}
+        minima, fuente = minima_demo_segun_escenario()
+        return {'minima': minima, 'fuente': fuente}
 
     guardado = Pronostico.objects.filter(finca=finca).first()
     vigente = (

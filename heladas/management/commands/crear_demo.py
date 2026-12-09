@@ -1,10 +1,11 @@
 """
-Carga los datos de la demo: admin_demo, productor_demo, tres fincas reales de Mendoza y una
-estación por finca. Cada estación tiene su usuario y su token. Las claves y los tokens se
-imprimen una sola vez (la primera, o con --reiniciar / --mostrar). El archivo de tokens no se
-sube al repo: en local queda en estaciones/tokens_demo.json y en el servidor en TOKENS_DEMO_PATH.
+Carga los datos de la demo: admin_demo, productor_demo, productor_otro, fincas y estaciones.
 
-Claves de los usuarios demo (nunca fijas por defecto):
+productor_demo posee Los Álamos y El Carrizal.
+productor_otro posee La Llave (clave al azar; no hace falta loguearse en la defensa).
+admin_demo (staff) ve todas.
+
+Claves (nunca fijas por defecto en producción):
   DEMO_CLAVE_ADMIN       clave de admin_demo      (si falta, se genera una al azar)
   DEMO_CLAVE_PRODUCTOR   clave de productor_demo  (DEMO_CLAVE es un alias; si falta, al azar)
 demo.sh exporta claves sencillas solo para la demo local de aula.
@@ -20,16 +21,16 @@ from rest_framework.authtoken.models import Token
 from estaciones.simulador import ruta_tokens
 from heladas.models import Alerta, DemoEstado, Estacion, Finca, Lectura, Productor, Pronostico
 
+# nombre, departamento, latitud, longitud, usuario estación, dueño (username productor)
 FINCAS = [
-    # nombre, departamento, latitud, longitud, usuario de la estación
-    ('Finca Los Álamos', 'Tupungato', -33.37, -69.15, 'estacion_tupungato'),
-    ('Finca El Carrizal', 'Tunuyán', -33.58, -69.02, 'estacion_tunuyan'),
-    ('Finca La Llave', 'San Rafael', -34.62, -68.33, 'estacion_sanrafael'),
+    ('Finca Los Álamos', 'Tupungato', -33.37, -69.15, 'estacion_tupungato', 'productor_demo'),
+    ('Finca El Carrizal', 'Tunuyán', -33.58, -69.02, 'estacion_tunuyan', 'productor_demo'),
+    ('Finca La Llave', 'San Rafael', -34.62, -68.33, 'estacion_sanrafael', 'productor_otro'),
 ]
 
 
 class Command(BaseCommand):
-    help = 'Crea admin, productor, fincas y estaciones de demostración'
+    help = 'Crea admin, productores, fincas y estaciones de demostración'
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -52,7 +53,9 @@ class Command(BaseCommand):
             clave = clave_fija or secrets.token_urlsafe(12)
             usuario.set_password(clave)
             if clave_fija:
-                self.stdout.write(f'Usuario {username} listo con la clave configurada en el entorno.')
+                self.stdout.write(
+                    f'Usuario {username} listo con la clave configurada en el entorno.'
+                )
             else:
                 self.stdout.write(self.style.WARNING(
                     f'Usuario {username}. Clave (anotala): {clave}'
@@ -71,25 +74,44 @@ class Command(BaseCommand):
             self.stdout.write('Se borraron lecturas, alertas, pronósticos y estado demo.')
 
         _, admin_creado = self._usuario_demo(
-            'admin_demo', True, os.environ.get('DEMO_CLAVE_ADMIN', '').strip(), opciones,
+            'admin_demo',
+            True,
+            os.environ.get('DEMO_CLAVE_ADMIN', '').strip(),
+            opciones,
         )
         clave_productor = (
             os.environ.get('DEMO_CLAVE_PRODUCTOR', '').strip()
             or os.environ.get('DEMO_CLAVE', '').strip()
         )
-        usuario, creado = self._usuario_demo('productor_demo', False, clave_productor, opciones)
-        creado = creado or admin_creado
-        productor, _ = Productor.objects.get_or_create(
-            usuario=usuario,
+        usuario_demo, creado_demo = self._usuario_demo(
+            'productor_demo', False, clave_productor, opciones,
+        )
+        # productor_otro: siempre clave al azar (no se usa en la demo de aula)
+        usuario_otro, creado_otro = self._usuario_demo(
+            'productor_otro', False, '', opciones,
+        )
+        creado = admin_creado or creado_demo or creado_otro
+
+        productor_demo, _ = Productor.objects.get_or_create(
+            usuario=usuario_demo,
             defaults={'nombre': 'Cooperativa Valle de Uco (demo)'},
         )
+        productor_otro, _ = Productor.objects.get_or_create(
+            usuario=usuario_otro,
+            defaults={'nombre': 'Productor vecino (demo)'},
+        )
+        dueños = {
+            'productor_demo': productor_demo,
+            'productor_otro': productor_otro,
+        }
 
         archivo = ruta_tokens()
         archivo.parent.mkdir(parents=True, exist_ok=True)
 
         tokens = {}
         tokens_nuevos = False
-        for nombre, departamento, latitud, longitud, usuario_estacion in FINCAS:
+        for nombre, departamento, latitud, longitud, usuario_estacion, dueño in FINCAS:
+            productor = dueños[dueño]
             finca, _ = Finca.objects.get_or_create(
                 nombre=nombre,
                 defaults={
@@ -99,10 +121,12 @@ class Command(BaseCommand):
                     'longitud': longitud,
                 },
             )
-            # Si la finca ya existía sin productor correcto, la reasignamos al demo
             if finca.productor_id != productor.id:
                 finca.productor = productor
-                finca.save(update_fields=['productor'])
+                finca.departamento = departamento
+                finca.latitud = latitud
+                finca.longitud = longitud
+                finca.save()
             cuenta, _ = User.objects.get_or_create(username=usuario_estacion)
             cuenta.set_unusable_password()  # la estación entra solo con token
             cuenta.save()
@@ -129,6 +153,10 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(
                 f'Listo: {len(tokens)} estaciones. Tokens en {archivo.name}'
             ))
+            self.stdout.write(
+                'productor_demo ve Los Álamos y El Carrizal; '
+                'productor_otro ve La Llave; admin_demo ve todas.'
+            )
         else:
             self.stdout.write(
                 'Tokens de estación ya existían y no se reimprimen. '

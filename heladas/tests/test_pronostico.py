@@ -8,7 +8,7 @@ import requests
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
-from heladas.models import Finca, Productor, Pronostico
+from heladas.models import DemoEstado, Finca, Productor, Pronostico
 from heladas.pronostico import minima_en_ventana, obtener_minima
 
 FIXTURE = json.loads((Path(__file__).parents[1] / 'fixtures' / 'open_meteo_tupungato.json').read_text())
@@ -47,6 +47,23 @@ class PronosticoTests(TestCase):
     def test_sin_internet_no_rompe(self, _):
         self.assertEqual(obtener_minima(self.finca, MEDIANOCHE), {'minima': None, 'fuente': 'sin datos'})
 
-    @override_settings(PRONOSTICO_MODO='demo', PRONOSTICO_DEMO_MINIMA=-3.0)
-    def test_modo_demo(self):
-        self.assertEqual(obtener_minima(self.finca)['minima'], -3.0)
+    @override_settings(DEMO_MODO=True, PRONOSTICO_MODO='demo', PRONOSTICO_DEMO_MINIMA=-3.0)
+    def test_modo_demo_sigue_el_escenario(self):
+        estado = DemoEstado.actual()
+        estado.escenario = DemoEstado.NORMAL
+        estado.save()
+        normal = obtener_minima(self.finca)
+        self.assertEqual(normal['minima'], 6.0)
+        self.assertEqual(normal['fuente'], 'demo/normal')
+
+        estado.escenario = DemoEstado.MEDIO
+        estado.save()
+        medio = obtener_minima(self.finca)
+        self.assertEqual(medio['minima'], 1.5)
+        self.assertEqual(medio['fuente'], 'demo/medio')
+
+        estado.escenario = DemoEstado.HELADA
+        estado.save()
+        helada = obtener_minima(self.finca)
+        self.assertEqual(helada['minima'], -3.0)  # PRONOSTICO_DEMO_MINIMA
+        self.assertEqual(helada['fuente'], 'demo/helada')

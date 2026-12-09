@@ -127,6 +127,11 @@ SECURE_PROXY_SSL_HEADER = cabecera_proxy(DEBUG)
 # Las cookies seguras rompen la demo por HTTP. Solo se prenden con debug apagado.
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+# Misma origen vía Caddy/Cloudflare: Lax alcanza para el POST del panel.
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
+# El JS del panel lee csrftoken; no puede ser HttpOnly.
+CSRF_COOKIE_HTTPONLY = False
 
 
 # Application definition

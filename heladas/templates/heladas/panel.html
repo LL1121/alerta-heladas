@@ -47,9 +47,9 @@
 
 {% if demo_modo and puede_simular %}
 <section class="demo" id="seccion-demo">
-  <h2>Modo demo / Simulación</h2>
-  <p class="chico">Solo visible con <code>DEMO_MODO=1</code>. Los botones cambian el escenario vivo del
-    simulador; la alerta de helada sale por el pipeline real (UDP → API → regla de riesgo).</p>
+  <h2>Modo demostración</h2>
+  <p class="chico">Simulá situaciones para ver cómo reacciona el sistema. La alerta de helada
+    se genera por el mismo camino que en producción (estación → API → regla de riesgo).</p>
   <p class="chico">Escenario actual: <strong id="escenario-actual">…</strong></p>
   <div class="botones">
     <button type="button" data-accion="helada" class="peligro">❄️ Helada (ALTO)</button>
@@ -71,11 +71,18 @@
 
 <script>
 const ESCALA_MIN = -6, ESCALA_MAX = 20;
-const CSRF = '{{ csrf_token }}';
+const CSRF_TEMPLATE = '{{ csrf_token }}';
 const DEMO_UI = {{ demo_modo|yesno:"true,false" }} && {{ puede_simular|yesno:"true,false" }};
 let ultimaAlerta = 0;
 let mute = localStorage.getItem('heladas_mute') === '1';
 let notifPedida = false;
+
+/** CSRF para SessionAuthentication (DRF) detrás de Caddy/Cloudflare HTTPS. */
+function csrfToken() {
+  const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+  if (match) return decodeURIComponent(match[1]);
+  return CSRF_TEMPLATE;
+}
 
 function actualizarMute() {
   const btn = document.getElementById('btn-mute');
@@ -162,15 +169,21 @@ function mostrarBanner(alerta) {
 
 async function simular(accion) {
   toast(`Simulación: ${accion}…`);
+  const token = csrfToken();
   const respuesta = await fetch('/api/demo/simular/', {
     method: 'POST',
     credentials: 'same-origin',
-    headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': token,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
     body: JSON.stringify({accion}),
   });
   if (!respuesta.ok) {
     const err = await respuesta.json().catch(() => ({}));
-    toast(err.detail || `Error ${respuesta.status}`, 'ALTO');
+    const detalle = err.detail || err.message || `Error ${respuesta.status}`;
+    toast(typeof detalle === 'string' ? detalle : JSON.stringify(detalle), 'ALTO');
     return;
   }
   const datos = await respuesta.json();
@@ -214,8 +227,12 @@ async function actualizar() {
       beep(nueva.nivel);
       avisoNavegador(`Alerta ${nueva.nivel}`, `${nueva.finca_nombre}: ${nueva.temperatura} °C`);
     }
-    if (datos.alertas.length) ultimaAlerta = Math.max(ultimaAlerta, ...datos.alertas.map(a => a.id));
-    else if (ultimaAlerta === 0) ultimaAlerta = -1;
+    if (datos.alertas.length) {
+      ultimaAlerta = Math.max(ultimaAlerta, ...datos.alertas.map(a => a.id));
+    } else {
+      document.getElementById('banner').style.display = 'none';
+      if (ultimaAlerta === 0) ultimaAlerta = -1;
+    }
   } catch (e) { console.log('Servidor no disponible', e); }
 }
 actualizar();
