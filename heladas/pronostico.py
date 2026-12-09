@@ -5,7 +5,7 @@ import requests
 from django.conf import settings
 from django.utils import timezone
 
-from .models import Pronostico
+from .models import DemoEstado, Pronostico
 
 URL_OPEN_METEO = 'https://api.open-meteo.com/v1/forecast'
 
@@ -33,22 +33,48 @@ def minima_en_ventana(horas, desde, cantidad_horas=12):
     return min(valores) if valores else None
 
 
+def _fallo_pronostico_forzado():
+    """El modo demo puede simular Open-Meteo caída sin tocar settings globales."""
+    if not getattr(settings, 'DEMO_MODO', False):
+        return False
+    return DemoEstado.actual().forzar_fallo_pronostico
+
+
 def obtener_minima(finca, desde=None):
     """Devuelve {'minima': float o None, 'fuente': str}. Nunca corta el flujo si no hay internet."""
     desde = desde or timezone.now()
     modo = settings.PRONOSTICO_MODO
 
+    if _fallo_pronostico_forzado():
+        guardado = Pronostico.objects.filter(finca=finca).first()
+        if guardado is None:
+            return {'minima': None, 'fuente': 'sin datos (API caída)'}
+        return {
+            'minima': minima_en_ventana(guardado.horas, desde),
+            'fuente': f'caché ({guardado.fuente})',
+        }
+
     if modo == 'demo':
         return {'minima': settings.PRONOSTICO_DEMO_MINIMA, 'fuente': 'demo'}
 
     guardado = Pronostico.objects.filter(finca=finca).first()
-    vigente = guardado and timezone.now() - guardado.consultado < timedelta(minutes=settings.PRONOSTICO_MINUTOS_CACHE)
+    vigente = (
+        guardado
+        and timezone.now() - guardado.consultado
+        < timedelta(minutes=settings.PRONOSTICO_MINUTOS_CACHE)
+    )
 
     if modo == 'online' and not vigente:
         try:
             horas = pedir_a_open_meteo(finca.latitud, finca.longitud)
             guardado, _ = Pronostico.objects.update_or_create(
-                finca=finca, defaults={'consultado': timezone.now(), 'horas': horas, 'fuente': 'open-meteo'})
+                finca=finca,
+                defaults={
+                    'consultado': timezone.now(),
+                    'horas': horas,
+                    'fuente': 'open-meteo',
+                },
+            )
         except (requests.RequestException, KeyError, ValueError):
             pass  # sin internet o API caída: seguimos con lo que haya guardado
 

@@ -11,4 +11,6 @@ urlpatterns = [
     path('alertas/', views.lista_alertas, name='lista_alertas'),
     path('alertas/<int:id>/', views.atender_alerta, name='atender_alerta'),
     path('panel/', views.datos_panel, name='datos_panel'),
+    path('demo/escenario/', views.leer_escenario_demo, name='leer_escenario_demo'),
+    path('demo/simular/', views.cambiar_escenario_demo, name='cambiar_escenario_demo'),
 ]

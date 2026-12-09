@@ -3,11 +3,24 @@ from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from .demo import (
+    aplicar_escenario,
+    probar_notificacion,
+    resetear_demo,
+    serializar_estado,
+)
 from .models import Alerta, Lectura
-from .permisos import EsEstacion, EsProductorOAdmin, fincas_visibles
+from .permisos import (
+    EsEstacion,
+    EsProductorOAdmin,
+    PuedeSimularDemo,
+    demo_habilitado,
+    fincas_visibles,
+    puede_controlar_demo,
+)
 from .pronostico import obtener_minima
 from .riesgo import punto_de_rocio
 from .serializers import AlertaSerializer, FincaSerializer, LecturaSerializer
@@ -122,13 +135,50 @@ def datos_panel(request):
         finca__in=fincas_visibles(request.user),
         atendida=False,
     )[:10]
+    demo = serializar_estado() if demo_habilitado() else {'habilitado': False}
+    demo['puede_controlar'] = puede_controlar_demo(request.user)
+    demo['es_admin'] = request.user.is_staff
     return Response({
         'fincas': fincas,
         'alertas': AlertaSerializer(alertas, many=True).data,
+        'demo': demo,
     })
+
+
+# ---------------- Modo demo / simulación ----------------
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def leer_escenario_demo(request):
+    """El simulador consulta esto en cada ciclo. Solo responde si DEMO_MODO=1."""
+    if not demo_habilitado():
+        return Response({'detail': 'Demo deshabilitada'}, status=status.HTTP_403_FORBIDDEN)
+    return Response(serializar_estado())
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, PuedeSimularDemo])
+def cambiar_escenario_demo(request):
+    """Botones del panel: cambian el escenario vivo (el simulador reacciona solo)."""
+    accion = request.data.get('accion') or request.data.get('escenario')
+    if accion == 'reset':
+        return Response(resetear_demo())
+    if accion == 'notificacion':
+        resultado = probar_notificacion(request.user)
+        estado = serializar_estado()
+        estado['notificacion'] = resultado
+        return Response(estado)
+
+    estacion = request.data.get('estacion_objetivo', 'estacion_tupungato')
+    try:
+        return Response(aplicar_escenario(accion, estacion_objetivo=estacion))
+    except ValueError as error:
+        return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 # ---------------- Panel web ----------------
 @login_required
 def panel(request):
-    return render(request, 'heladas/panel.html')
+    return render(request, 'heladas/panel.html', {
+        'demo_modo': demo_habilitado(),
+        'puede_simular': puede_controlar_demo(request.user),
+    })

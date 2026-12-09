@@ -151,5 +151,11 @@ PRONOSTICO_MODO = os.environ.get('PRONOSTICO_MODO', 'online')
 PRONOSTICO_DEMO_MINIMA = float(os.environ.get('PRONOSTICO_DEMO_MINIMA', '-2'))
 PRONOSTICO_MINUTOS_CACHE = 30
 
+# --- Modo demo del aula (controles de simulación en el panel) ---
+# Nunca habilitar en producción: los botones inyectan lecturas y cambian el escenario vivo.
+DEMO_MODO = os.environ.get('DEMO_MODO', '0') == '1'
+DEMO_CLAVE_ADMIN = os.environ.get('DEMO_CLAVE_ADMIN', 'admin_demo')
+DEMO_CLAVE_PRODUCTOR = os.environ.get('DEMO_CLAVE_PRODUCTOR', 'productor_demo')
+
 # --- Notificación al celular con ntfy.sh (apagada si no hay tópico) ---
 NTFY_TOPICO = os.environ.get('NTFY_TOPICO', '')

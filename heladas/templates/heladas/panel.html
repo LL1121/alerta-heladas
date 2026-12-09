@@ -3,34 +3,124 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alerta de Heladas · Panel</title>
 <style>
- :root{--bajo:#22c55e;--medio:#f59e0b;--alto:#ef4444}
+ :root{--bajo:#22c55e;--medio:#f59e0b;--alto:#ef4444;--demo:#38bdf8}
  body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:1rem 1.5rem}
- header{display:flex;justify-content:space-between;align-items:center}
+ header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem}
  a{color:#38bdf8}
  .grilla{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem;margin-top:1rem}
  .tarjeta{background:#1e293b;border-radius:12px;padding:1rem;border-top:6px solid var(--bajo);transition:border-color .4s}
  .tarjeta.MEDIO{border-color:var(--medio)} .tarjeta.ALTO{border-color:var(--alto);animation:latido 1s infinite}
+ .tarjeta.offline{border-color:#64748b;opacity:.75}
  @keyframes latido{50%{box-shadow:0 0 24px var(--alto)}}
  .temp{font-size:2.4rem;font-weight:700} .nivel{font-weight:700;padding:.15rem .5rem;border-radius:6px}
  .nivel.BAJO{background:var(--bajo)} .nivel.MEDIO{background:var(--medio)} .nivel.ALTO{background:var(--alto)}
  .chico{color:#94a3b8;font-size:.85rem} svg{width:100%;height:140px;background:#0f172a;border-radius:8px}
  ul{padding-left:1.1rem;margin:.4rem 0} #alertas li{margin:.3rem 0}
  .banner{display:none;background:var(--alto);color:white;padding:.8rem 1rem;border-radius:8px;font-weight:700;margin-top:1rem}
+ .banner.MEDIO{background:var(--medio);color:#0f172a}
+ .demo{margin-top:1.2rem;padding:1rem;border:1px dashed var(--demo);border-radius:12px;background:#0b1220}
+ .demo h2{margin:0 0 .4rem;color:var(--demo);font-size:1.1rem}
+ .demo .botones{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+ .demo button{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:.45rem .75rem;cursor:pointer;font-weight:600}
+ .demo button:hover{border-color:var(--demo);color:#fff}
+ .demo button.peligro{border-color:var(--alto);color:#fecaca}
+ .demo button.aviso{border-color:var(--medio);color:#fde68a}
+ .demo button.ok{border-color:var(--bajo);color:#bbf7d0}
+ .demo button:disabled{opacity:.4;cursor:not-allowed}
+ #toasts{position:fixed;right:1rem;bottom:1rem;display:flex;flex-direction:column;gap:.5rem;z-index:50;max-width:360px}
+ .toast{background:#1e293b;border-left:4px solid var(--demo);padding:.7rem 1rem;border-radius:8px;box-shadow:0 8px 24px #0008;animation:entrar .25s ease}
+ .toast.ALTO{border-left-color:var(--alto)} .toast.MEDIO{border-left-color:var(--medio)}
+ @keyframes entrar{from{transform:translateY(12px);opacity:0}}
+ .mute{margin-left:.5rem}
 </style></head>
 <body>
 <header>
   <h1>❄️ Alerta temprana de heladas</h1>
-  <span class="chico">Actualiza cada 2 s · <a href="/logout/" onclick="event.preventDefault();document.getElementById('salir').submit()">Salir</a></span>
+  <span class="chico">
+    Actualiza cada 2 s
+    <button type="button" id="btn-mute" class="mute chico" title="Silenciar sonido">🔊 Sonido</button>
+    · <a href="/logout/" onclick="event.preventDefault();document.getElementById('salir').submit()">Salir</a>
+  </span>
 </header>
 <form id="salir" method="post" action="/logout/">{% csrf_token %}</form>
 <div id="banner" class="banner"></div>
+
+{% if demo_modo and puede_simular %}
+<section class="demo" id="seccion-demo">
+  <h2>Modo demo / Simulación</h2>
+  <p class="chico">Solo visible con <code>DEMO_MODO=1</code>. Los botones cambian el escenario vivo del
+    simulador; la alerta de helada sale por el pipeline real (UDP → API → regla de riesgo).</p>
+  <p class="chico">Escenario actual: <strong id="escenario-actual">…</strong></p>
+  <div class="botones">
+    <button type="button" data-accion="helada" class="peligro">❄️ Helada (ALTO)</button>
+    <button type="button" data-accion="medio" class="aviso">Riesgo medio</button>
+    <button type="button" data-accion="normal" class="ok">Normal</button>
+    <button type="button" data-accion="offline">Estación caída</button>
+    <button type="button" data-accion="fuera_de_rango">Sensor fuera de rango</button>
+    <button type="button" data-accion="pronostico_caido">API pronóstico caída</button>
+    <button type="button" data-accion="notificacion">Probar notificación</button>
+    <button type="button" data-accion="reset" class="aviso">Resetear demo</button>
+  </div>
+</section>
+{% endif %}
+
 <div id="fincas" class="grilla"></div>
 <h2>Alertas sin atender</h2>
 <ul id="alertas"><li class="chico">Sin alertas.</li></ul>
+<div id="toasts"></div>
 
 <script>
 const ESCALA_MIN = -6, ESCALA_MAX = 20;
+const CSRF = '{{ csrf_token }}';
+const DEMO_UI = {{ demo_modo|yesno:"true,false" }} && {{ puede_simular|yesno:"true,false" }};
 let ultimaAlerta = 0;
+let mute = localStorage.getItem('heladas_mute') === '1';
+let notifPedida = false;
+
+function actualizarMute() {
+  const btn = document.getElementById('btn-mute');
+  if (btn) btn.textContent = mute ? '🔇 Silenciado' : '🔊 Sonido';
+}
+actualizarMute();
+document.getElementById('btn-mute')?.addEventListener('click', () => {
+  mute = !mute;
+  localStorage.setItem('heladas_mute', mute ? '1' : '0');
+  actualizarMute();
+});
+
+function toast(texto, nivel='') {
+  const caja = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (nivel || '');
+  el.textContent = texto;
+  caja.appendChild(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
+function beep(nivel) {
+  if (mute) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = nivel === 'ALTO' ? 880 : 520;
+    g.gain.value = 0.04;
+    o.connect(g); g.connect(ctx.destination);
+    o.start();
+    setTimeout(() => { o.stop(); ctx.close(); }, nivel === 'ALTO' ? 350 : 180);
+  } catch (e) { /* Audio no disponible */ }
+}
+
+function avisoNavegador(titulo, cuerpo) {
+  if (!('Notification' in window) || mute) return;
+  if (Notification.permission === 'granted') {
+    new Notification(titulo, { body: cuerpo });
+  } else if (Notification.permission !== 'denied' && !notifPedida) {
+    notifPedida = true;
+    Notification.requestPermission();
+  }
+}
 
 function grafico(serie) {
   if (serie.length < 2) return '<svg></svg>';
@@ -47,7 +137,10 @@ function grafico(serie) {
 
 function tarjeta(f) {
   const r = f.riesgo;
-  if (!r) return `<div class="tarjeta"><h3>${f.nombre}</h3><p class="chico">Sin lecturas todavía.</p></div>`;
+  if (!r) {
+    return `<div class="tarjeta offline"><h3>${f.nombre}</h3>
+      <p class="chico">Sin lecturas / estación caída.</p></div>`;
+  }
   const motivos = r.motivos.length ? r.motivos.map(m => `<li>${m}</li>`).join('') : '<li>Sin señales de helada</li>';
   return `<div class="tarjeta ${r.nivel}">
     <h3>${f.nombre} <span class="chico">${f.departamento}</span></h3>
@@ -60,6 +153,41 @@ function tarjeta(f) {
   </div>`;
 }
 
+function mostrarBanner(alerta) {
+  const banner = document.getElementById('banner');
+  banner.className = 'banner ' + alerta.nivel;
+  banner.textContent = `⚠️ ${alerta.nivel}: riesgo de helada en ${alerta.finca_nombre} (${alerta.temperatura} °C)`;
+  banner.style.display = 'block';
+}
+
+async function simular(accion) {
+  toast(`Simulación: ${accion}…`);
+  const respuesta = await fetch('/api/demo/simular/', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
+    body: JSON.stringify({accion}),
+  });
+  if (!respuesta.ok) {
+    const err = await respuesta.json().catch(() => ({}));
+    toast(err.detail || `Error ${respuesta.status}`, 'ALTO');
+    return;
+  }
+  const datos = await respuesta.json();
+  const esc = document.getElementById('escenario-actual');
+  if (esc) esc.textContent = datos.escenario || accion;
+  if (datos.mensaje) toast(datos.mensaje, accion === 'helada' ? 'ALTO' : '');
+  if (datos.notificacion) toast(datos.notificacion.detalle || 'Notificación enviada');
+  if (accion === 'helada' || accion === 'medio') beep(accion === 'helada' ? 'ALTO' : 'MEDIO');
+  actualizar();
+}
+
+if (DEMO_UI) {
+  document.querySelectorAll('#seccion-demo [data-accion]').forEach(btn => {
+    btn.addEventListener('click', () => simular(btn.dataset.accion));
+  });
+}
+
 async function actualizar() {
   try {
     const respuesta = await fetch('/api/panel/', {credentials: 'same-origin'});
@@ -70,11 +198,21 @@ async function actualizar() {
     lista.innerHTML = datos.alertas.length
       ? datos.alertas.map(a => `<li><span class="nivel ${a.nivel}">${a.nivel}</span> ${a.finca_nombre}: ${a.temperatura} °C · ${a.motivo}</li>`).join('')
       : '<li class="chico">Sin alertas.</li>';
+
+    const esc = document.getElementById('escenario-actual');
+    if (esc && datos.demo) esc.textContent = datos.demo.escenario || '—';
+
+    const alta = datos.alertas.find(a => a.nivel === 'ALTO') || datos.alertas[0];
+    if (alta && ultimaAlerta === 0) {
+      // Primera carga: mostrar banner si ya hay alertas pendientes
+      mostrarBanner(alta);
+    }
     const nueva = datos.alertas.find(a => a.id > ultimaAlerta);
     if (nueva && ultimaAlerta !== 0) {
-      const banner = document.getElementById('banner');
-      banner.textContent = `⚠️ ${nueva.nivel}: riesgo de helada en ${nueva.finca_nombre} (${nueva.temperatura} °C)`;
-      banner.style.display = 'block';
+      mostrarBanner(nueva);
+      toast(`${nueva.nivel} en ${nueva.finca_nombre}: ${nueva.temperatura} °C`, nueva.nivel);
+      beep(nueva.nivel);
+      avisoNavegador(`Alerta ${nueva.nivel}`, `${nueva.finca_nombre}: ${nueva.temperatura} °C`);
     }
     if (datos.alertas.length) ultimaAlerta = Math.max(ultimaAlerta, ...datos.alertas.map(a => a.id));
     else if (ultimaAlerta === 0) ultimaAlerta = -1;
